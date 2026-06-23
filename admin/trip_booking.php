@@ -1,0 +1,1501 @@
+<?php
+session_start();
+if(!isset($_SESSION['admin'])){
+    header("Location: login.php");
+    exit();
+}
+include '../config/config.php';
+
+$success_msg = $_SESSION['booking_success'] ?? "";
+$error_msg = $_SESSION['booking_error'] ?? "";
+unset($_SESSION['booking_success'], $_SESSION['booking_error']);
+
+/* APPROVE WITH ADVANCE & SEAT NUMBER */
+if(isset($_POST['approve_submit'])){
+    $id = intval($_POST['booking_id']);
+    $advance = floatval($_POST['advance']);
+    $discount = floatval($_POST['discount'] ?? 0);
+    $payment_method = $mysqli->real_escape_string($_POST['payment_method']);
+    $note = trim($mysqli->real_escape_string($_POST['note'] ?? ''));
+    $seat_number = trim($mysqli->real_escape_string($_POST['seat_number'] ?? ''));
+
+    /* GET BOOKING */
+    $booking = $mysqli->query("
+        SELECT tb.*, t.price, t.title
+        FROM trip_bookings tb
+        LEFT JOIN trips t ON tb.trip_id=t.id
+        WHERE tb.id=$id
+    ")->fetch_assoc();
+
+    if ($booking) {
+        $total = $booking['persons'] * $booking['price'];
+        $confirmed_by = ucfirst(explode('@', $_SESSION['admin'])[0]); // Store name instead of email
+        $due = $total - $advance - $discount;
+        if($due < 0){
+            $due = 0;
+        }
+
+        /* UPDATE */
+        $mysqli->query("
+            UPDATE trip_bookings
+            SET
+                status='Approved',
+                advance='$advance',
+                discount='$discount',
+                due='$due',
+                payment_method='$payment_method',
+                confirmed_by='$confirmed_by',
+                note='$note',
+                seat_number='$seat_number'
+            WHERE id='$id'
+        ");
+
+        /* SMS */
+        $mobile = $booking['mobile'];
+        $message = "Dear " . $booking['name'] . ", Your booking for " . $booking['title'] . " is confirmed. Seat(s): " . ($seat_number ? $seat_number : "N/A") . ". Advance: " . $advance . " Tk, Due: " . $due . " Tk - Bondhu Travel";
+        // SMS API call here if integrated
+
+        $_SESSION['booking_success'] = "Booking #" . $id . " approved successfully!";
+    } else {
+        $_SESSION['booking_error'] = "Booking not found.";
+    }
+
+    header("Location: trip_booking.php");
+    exit;
+}
+
+/* CREATE BOOKING FROM ADMIN */
+if(isset($_POST['create_booking_submit'])){
+    $trip_id = intval($_POST['trip_id']);
+    $name = $mysqli->real_escape_string(trim($_POST['name']));
+    $mobile = $mysqli->real_escape_string(trim($_POST['mobile']));
+    $persons = intval($_POST['persons']);
+    $seat_number = $mysqli->real_escape_string(trim($_POST['seat_number'] ?? ''));
+    $advance = floatval($_POST['advance'] ?? 0);
+    $discount = floatval($_POST['discount'] ?? 0);
+    $payment_method = $mysqli->real_escape_string($_POST['payment_method']);
+    $note = trim($mysqli->real_escape_string($_POST['note'] ?? ''));
+    $status = $mysqli->real_escape_string($_POST['status'] ?? 'Pending');
+
+    /* GET TRIP DETAILS */
+    $trip = $mysqli->query("SELECT * FROM trips WHERE id=$trip_id")->fetch_assoc();
+
+    if($trip) {
+        // Seat count check
+        $booked = $mysqli->query("
+            SELECT SUM(persons) as total 
+            FROM trip_bookings 
+            WHERE trip_id=$trip_id AND status='Approved'
+        ")->fetch_assoc();
+        $booked_seats = $booked['total'] ?? 0;
+        $available_seats = $trip['total_seats'] - $booked_seats;
+
+        if ($persons > $available_seats) {
+            $_SESSION['booking_error'] = "Not enough seats available! Remaining: " . $available_seats;
+        } else {
+            $total = $persons * $trip['price'];
+            $due = $total - $advance - $discount;
+            if ($due < 0) {
+                $due = 0;
+            }
+            $confirmed_by = ($status == 'Approved') ? ucfirst(explode('@', $_SESSION['admin'])[0]) : null;
+            $confirmed_by_val = $confirmed_by ? "'$confirmed_by'" : "NULL";
+
+            /* INSERT */
+            $insert = $mysqli->query("
+                INSERT INTO trip_bookings 
+                (trip_id, name, persons, mobile, status, advance, discount, due, payment_method, confirmed_by, note, seat_number)
+                VALUES 
+                ($trip_id, '$name', $persons, '$mobile', '$status', $advance, $discount, $due, '$payment_method', $confirmed_by_val, '$note', '$seat_number')
+            ");
+
+            if ($insert) {
+                $_SESSION['booking_success'] = "Booking created successfully!";
+            } else {
+                $_SESSION['booking_error'] = "Database error: " . $mysqli->error;
+            }
+        }
+    } else {
+        $_SESSION['booking_error'] = "Invalid trip selected.";
+    }
+
+    header("Location: trip_booking.php");
+    exit;
+}
+
+/* REFUND TRIP BOOKING */
+if(isset($_POST['refund_submit'])){
+    $booking_id = intval($_POST['refund_booking_id']);
+    $refund_amount = floatval($_POST['refund_amount']);
+    $refund_method = $mysqli->real_escape_string($_POST['refund_method']);
+    $refund_note = trim($mysqli->real_escape_string($_POST['refund_note'] ?? ''));
+
+    // Verify booking
+    $booking = $mysqli->query("SELECT * FROM trip_bookings WHERE id=$booking_id")->fetch_assoc();
+    if ($booking && $booking['status'] == 'Approved') {
+        /* UPDATE */
+        $mysqli->query("
+            UPDATE trip_bookings
+            SET
+                status='Refunded',
+                refund_amount='$refund_amount',
+                refund_method='$refund_method',
+                refund_note='$refund_note'
+            WHERE id='$booking_id'
+        ");
+        $_SESSION['booking_success'] = "Booking #" . $booking_id . " refunded and seats released successfully!";
+    } else {
+        $_SESSION['booking_error'] = "Booking cannot be refunded.";
+    }
+
+    header("Location: trip_booking.php");
+    exit;
+}
+
+/* REJECT GET ACTION */
+if(isset($_GET['action'])){
+    $id = intval($_GET['id']);
+    $action = $_GET['action'];
+
+    if($action == 'reject'){
+        $mysqli->query("
+            UPDATE trip_bookings
+            SET status='Rejected'
+            WHERE id=$id
+        ");
+        $_SESSION['booking_success'] = "Booking #" . $id . " marked as Rejected.";
+    }
+
+    header("Location: trip_booking.php");
+    exit;
+}
+
+/* FILTER */
+$trip_filter = intval($_GET['trip_id'] ?? 0);
+
+/* QUERY */
+if($trip_filter > 0){
+    $query = "
+        SELECT tb.*, t.title, t.price
+        FROM trip_bookings tb
+        LEFT JOIN trips t ON tb.trip_id = t.id
+        WHERE tb.trip_id = $trip_filter
+        ORDER BY tb.id DESC
+    ";
+} else {
+    $query = "
+        SELECT tb.*, t.title, t.price
+        FROM trip_bookings tb
+        LEFT JOIN trips t ON tb.trip_id = t.id
+        ORDER BY tb.id DESC
+    ";
+}
+$result = $mysqli->query($query);
+
+/* STATS */
+$total = $mysqli->query("SELECT COUNT(*) as total FROM trip_bookings")->fetch_assoc()['total'];
+$pending = $mysqli->query("SELECT COUNT(*) as total FROM trip_bookings WHERE status='Pending'")->fetch_assoc()['total'];
+$approved = $mysqli->query("SELECT COUNT(*) as total FROM trip_bookings WHERE status='Approved'")->fetch_assoc()['total'];
+$rejected = $mysqli->query("SELECT COUNT(*) as total FROM trip_bookings WHERE status='Rejected'")->fetch_assoc()['total'];
+$refunded = $mysqli->query("SELECT COUNT(*) as total FROM trip_bookings WHERE status='Refunded'")->fetch_assoc()['total'];
+?>
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Trip Bookings - Bondhu Travel</title>
+    
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+    
+    <style>
+        /* TOP BAR */
+        .top-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 30px;
+            flex-wrap: wrap;
+            gap: 15px;
+        }
+
+        .title-box h2 {
+            margin: 0;
+            font-size: 24px;
+            font-weight: 800;
+            color: var(--dark);
+            letter-spacing: -0.5px;
+        }
+
+        .title-box p {
+            margin: 5px 0 0 0;
+            font-size: 14px;
+            color: var(--slate-600);
+            font-weight: 500;
+        }
+
+        .header-actions-flex {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        /* Filter styling */
+        .filter-select {
+            padding: 10px 16px;
+            border-radius: var(--radius-md);
+            border: 1px solid var(--slate-200);
+            background: #ffffff;
+            font-family: inherit;
+            font-size: 13.5px;
+            color: var(--slate-700);
+            outline: none;
+            cursor: pointer;
+            box-shadow: var(--shadow-sm);
+        }
+
+        /* Button style */
+        .btn-book {
+            background: linear-gradient(135deg, var(--primary), #1d4ed8);
+            color: #ffffff;
+            padding: 10px 20px;
+            border-radius: var(--radius-md);
+            text-decoration: none;
+            font-weight: 700;
+            font-size: 13.5px;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            border: none;
+            cursor: pointer;
+            box-shadow: 0 4px 12px rgba(37, 99, 235, 0.15);
+            transition: all 0.25s ease;
+        }
+
+        .btn-book:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 6px 18px rgba(37, 99, 235, 0.25);
+            background: linear-gradient(135deg, var(--primary-hover), #172554);
+        }
+
+        /* Stats Grid */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 20px;
+            margin-bottom: 35px;
+        }
+
+        .stat-card {
+            background: #ffffff;
+            border-radius: var(--radius-lg);
+            padding: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            box-shadow: var(--shadow-md);
+            border: 1px solid var(--slate-200);
+            transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+        }
+
+        .stat-card:hover {
+            transform: translateY(-3px);
+            box-shadow: var(--shadow-lg);
+            border-color: var(--primary);
+        }
+
+        .stat-details h4 {
+            margin: 0 0 6px 0;
+            font-size: 12px;
+            color: var(--slate-600);
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .stat-details h3 {
+            margin: 0;
+            font-size: 24px;
+            color: var(--dark);
+            font-weight: 800;
+        }
+
+        .stat-icon {
+            width: 44px;
+            height: 44px;
+            border-radius: var(--radius-md);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+        }
+        .stat-icon.blue { background: var(--primary-light); color: var(--primary); }
+        .stat-icon.orange { background: var(--warning-light); color: var(--warning); }
+        .stat-icon.green { background: var(--success-light); color: var(--success); }
+        .stat-icon.red { background: var(--danger-light); color: var(--danger); }
+        .stat-icon.cyan { background: var(--info-light); color: var(--info); }
+
+        /* Container Card */
+        .card {
+            background: #ffffff;
+            border-radius: var(--radius-lg);
+            padding: 30px;
+            box-shadow: var(--shadow-md);
+            border: 1px solid var(--slate-200);
+            margin-bottom: 35px;
+            box-sizing: border-box;
+        }
+
+        .card-header-flex {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 24px;
+            padding-bottom: 16px;
+            border-bottom: 1px solid var(--slate-100);
+            flex-wrap: wrap;
+            gap: 15px;
+        }
+
+        .card-header-flex h3 {
+            margin: 0;
+            font-size: 18px;
+            font-weight: 800;
+            color: var(--dark);
+        }
+
+        /* Search Box */
+        .search-box-container {
+            display: flex;
+            align-items: center;
+            background: #ffffff;
+            padding: 8px 14px;
+            border-radius: 12px;
+            border: 1px solid var(--slate-200);
+            width: 260px;
+            transition: all 0.25s ease;
+            box-shadow: var(--shadow-sm);
+        }
+
+        .search-box-container i {
+            color: #94a3b8;
+            font-size: 13px;
+        }
+
+        .search-box-container input {
+            border: none;
+            outline: none;
+            background: transparent;
+            width: 100%;
+            margin-left: 8px;
+            font-family: inherit;
+            font-size: 13px;
+            color: var(--slate-800);
+        }
+
+        .search-box-container:focus-within {
+            border-color: var(--primary);
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+        }
+
+        /* Table Responsive */
+        .table-responsive {
+            width: 100%;
+            overflow-x: auto;
+            border-radius: var(--radius-md);
+            border: 1px solid var(--slate-200);
+        }
+
+        table.modern-table {
+            width: 100%;
+            border-collapse: collapse;
+            text-align: left;
+        }
+
+        table.modern-table th {
+            background: var(--slate-50);
+            padding: 16px 18px;
+            font-size: 11px;
+            font-weight: 800;
+            color: var(--slate-600);
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
+            border-bottom: 1px solid var(--slate-200);
+        }
+
+        table.modern-table td {
+            padding: 16px 18px;
+            font-size: 13.5px;
+            color: var(--slate-800);
+            border-bottom: 1px solid var(--slate-100);
+            vertical-align: middle;
+        }
+
+        table.modern-table tr:hover {
+            background: var(--slate-50);
+        }
+
+        /* Avatar */
+        .user-meta-flex {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .user-avatar-circle {
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, var(--primary), #1d4ed8);
+            color: #ffffff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 800;
+            font-size: 13px;
+        }
+
+        /* Status Badge */
+        .badge-status {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 4px 10px;
+            border-radius: 20px;
+            font-size: 11px;
+            font-weight: 700;
+            text-transform: uppercase;
+        }
+
+        .badge-status.approved { background: var(--success-light); color: var(--success); border: 1px solid rgba(16, 185, 129, 0.15); }
+        .badge-status.pending { background: var(--warning-light); color: var(--warning); border: 1px solid rgba(245, 158, 11, 0.15); }
+        .badge-status.rejected { background: var(--danger-light); color: var(--danger); border: 1px solid rgba(239, 68, 68, 0.15); }
+        .badge-status.refunded { background: var(--info-light); color: var(--info); border: 1px solid rgba(14, 165, 233, 0.15); }
+
+        /* Action elements */
+        .btn-action-small {
+            padding: 6px 12px;
+            border-radius: 8px;
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+            text-decoration: none;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            border: 1px solid transparent;
+            transition: all 0.2s ease;
+        }
+
+        .btn-action-small.btn-approve {
+            background: var(--success-light);
+            color: var(--success);
+            border-color: rgba(16, 185, 129, 0.1);
+        }
+
+        .btn-action-small.btn-approve:hover {
+            background: var(--success);
+            color: #ffffff;
+        }
+
+        .btn-action-small.btn-reject {
+            background: var(--danger-light);
+            color: var(--danger);
+            border-color: rgba(239, 68, 68, 0.1);
+        }
+
+        .btn-action-small.btn-reject:hover {
+            background: var(--danger);
+            color: #ffffff;
+        }
+
+        .btn-action-small.btn-refund {
+            background: var(--info-light);
+            color: var(--info);
+            border-color: rgba(14, 165, 233, 0.1);
+        }
+
+        .btn-action-small.btn-refund:hover {
+            background: var(--info);
+            color: #ffffff;
+        }
+
+        .btn-action-small.btn-invoice {
+            background: var(--slate-100);
+            color: var(--slate-700);
+            border-color: var(--slate-200);
+        }
+
+        .btn-action-small.btn-invoice:hover {
+            background: var(--slate-700);
+            color: #ffffff;
+        }
+
+        /* Modal Redesign */
+        .modal-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(15, 23, 42, 0.4);
+            backdrop-filter: blur(4px);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 9999;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+
+        .modal-wrapper {
+            background: #ffffff;
+            width: 100%;
+            max-width: 450px;
+            border-radius: var(--radius-lg);
+            padding: 30px;
+            box-shadow: var(--shadow-lg);
+            border: 1px solid var(--slate-200);
+            animation: modalPopup 0.25s ease;
+            box-sizing: border-box;
+            max-height: 90vh;
+            overflow-y: auto;
+        }
+
+        @keyframes modalPopup {
+            from { transform: scale(0.95); opacity: 0; }
+            to { transform: scale(1); opacity: 1; }
+        }
+
+        .modal-wrapper h3 {
+            margin: 0 0 20px 0;
+            font-size: 18px;
+            font-weight: 800;
+            color: var(--dark);
+            border-bottom: 1px solid var(--slate-100);
+            padding-bottom: 12px;
+        }
+
+        .form-group {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            margin-bottom: 16px;
+        }
+
+        .form-group label {
+            font-size: 11px;
+            font-weight: 700;
+            color: var(--slate-600);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .form-control {
+            padding: 10px 14px;
+            border-radius: var(--radius-md);
+            border: 1px solid var(--slate-200);
+            background: var(--slate-50);
+            font-family: inherit;
+            font-size: 13.5px;
+            color: var(--slate-800);
+            outline: none;
+            transition: all 0.25s ease;
+            box-sizing: border-box;
+            width: 100%;
+        }
+
+        .form-control:focus {
+            border-color: var(--primary);
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+            background: #ffffff;
+        }
+
+        .form-row-2col {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 15px;
+        }
+
+        .modal-actions-footer {
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+            margin-top: 25px;
+            border-top: 1px solid var(--slate-100);
+            padding-top: 15px;
+        }
+
+        .btn-cancel-modal {
+            background: var(--slate-100);
+            color: var(--slate-700);
+            border: 1px solid var(--slate-200);
+            padding: 10px 18px;
+            border-radius: var(--radius-md);
+            font-size: 13px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .btn-cancel-modal:hover {
+            background: var(--slate-200);
+        }
+
+        .btn-confirm-modal {
+            background: linear-gradient(135deg, var(--primary), #1d4ed8);
+            color: #ffffff;
+            border: none;
+            padding: 10px 18px;
+            border-radius: var(--radius-md);
+            font-size: 13px;
+            font-weight: 700;
+            cursor: pointer;
+            box-shadow: var(--shadow-sm);
+            transition: all 0.2s ease;
+        }
+
+        .btn-confirm-modal:hover {
+            background: linear-gradient(135deg, var(--primary-hover), #172554);
+        }
+
+        /* Invoice styling details */
+        .invoice-modal-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(15, 23, 42, 0.6);
+            backdrop-filter: blur(5px);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 10000;
+            padding: 20px;
+        }
+
+        .invoice-container {
+            width: 100%;
+            max-width: 800px;
+            background: #ffffff;
+            border-radius: var(--radius-lg);
+            overflow: hidden;
+            box-shadow: var(--shadow-lg);
+            animation: modalPopup 0.25s ease;
+            max-height: 90vh;
+            overflow-y: auto;
+            border: 1px solid var(--slate-200);
+        }
+
+        .invoice-header-box {
+            background: linear-gradient(135deg, #090d16, #0f172a);
+            color: #ffffff;
+            padding: 30px;
+        }
+
+        .invoice-header-box h1 {
+            margin: 0 0 5px 0;
+            font-size: 26px;
+            font-weight: 800;
+            letter-spacing: 0.5px;
+        }
+
+        .invoice-header-box p {
+            margin: 0;
+            font-size: 13px;
+            color: #94a3b8;
+            line-height: 1.5;
+        }
+
+        .invoice-body-box {
+            padding: 30px;
+        }
+
+        .invoice-meta-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            margin-bottom: 25px;
+        }
+
+        .invoice-details-card {
+            background: var(--slate-50);
+            border: 1px solid var(--slate-200);
+            border-radius: var(--radius-md);
+            padding: 16px;
+        }
+
+        .invoice-details-card h4 {
+            margin: 0 0 10px 0;
+            font-size: 13px;
+            font-weight: 800;
+            color: var(--dark);
+            text-transform: uppercase;
+        }
+
+        .invoice-details-card p {
+            margin: 4px 0;
+            font-size: 13.5px;
+            color: var(--slate-700);
+        }
+
+        .invoice-summary-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+        }
+
+        .invoice-summary-table th {
+            background: var(--slate-100);
+            padding: 12px 14px;
+            font-size: 11px;
+            font-weight: 800;
+            color: var(--slate-600);
+            text-transform: uppercase;
+        }
+
+        .invoice-summary-table td {
+            padding: 14px;
+            border-bottom: 1px solid var(--slate-200);
+            font-size: 14px;
+        }
+
+        .invoice-calculation-flex {
+            margin-top: 20px;
+            display: flex;
+            justify-content: flex-end;
+        }
+
+        .calculation-card {
+            width: 300px;
+            background: var(--slate-50);
+            border: 1px solid var(--slate-200);
+            padding: 15px;
+            border-radius: var(--radius-md);
+        }
+
+        .calculation-row {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 10px;
+            font-size: 13px;
+            color: var(--slate-700);
+        }
+
+        .calculation-row.grand-total {
+            font-size: 16px;
+            font-weight: 800;
+            color: var(--success);
+            border-top: 1px dashed var(--slate-200);
+            padding-top: 8px;
+            margin-top: 8px;
+            margin-bottom: 0;
+        }
+
+        .invoice-actions-footer {
+            padding: 20px 30px;
+            background: var(--slate-50);
+            border-top: 1px solid var(--slate-200);
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+        }
+
+        /* Print utilities */
+        @media print {
+            body * { visibility: hidden; }
+            #invoicePrintArea, #invoicePrintArea * { visibility: visible; }
+            #invoicePrintArea { position: absolute; left: 0; top: 0; width: 100%; }
+            .invoice-actions-footer { display: none; }
+        }
+
+        /* Alert styling */
+        .alert {
+            padding: 14px 20px;
+            border-radius: var(--radius-md);
+            margin-bottom: 25px;
+            font-size: 14px;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            border: 1px solid transparent;
+        }
+
+        .alert-success { background: var(--success-light); color: var(--success); border-color: rgba(16, 185, 129, 0.15); }
+        .alert-danger { background: var(--danger-light); color: var(--danger); border-color: rgba(239, 68, 68, 0.15); }
+    </style>
+</head>
+<body>
+
+    <!-- SIDEBAR & HEADER -->
+    <?php include 'sidebar.php'; ?>
+    <?php include 'header.php'; ?>
+
+    <div class="main">
+
+        <!-- HEADER TOP BAR -->
+        <div class="top-bar">
+            <div class="title-box">
+                <h2>Trip Bookings</h2>
+                <p>Manage all customer trip reservations, seat numbers, and billing</p>
+            </div>
+
+            <div class="header-actions-flex">
+                <!-- Trip Filter Dropdown -->
+                <form method="GET" id="filterForm">
+                    <select name="trip_id" class="filter-select" onchange="this.form.submit()">
+                        <option value="">All Trip Events</option>
+                        <?php
+                        $trips = $mysqli->query("SELECT id, title FROM trips ORDER BY title ASC");
+                        while($t = $trips->fetch_assoc()):
+                            $selected = ($trip_filter == $t['id']) ? 'selected' : '';
+                        ?>
+                            <option value="<?= $t['id'] ?>" <?= $selected ?>><?= htmlspecialchars($t['title']) ?></option>
+                        <?php endwhile; ?>
+                    </select>
+                </form>
+
+                <!-- Book Trip Button -->
+                <button type="button" class="btn-book" onclick="openCreateBookingModal()">
+                    <i class="fas fa-plus"></i> Book a Trip
+                </button>
+            </div>
+        </div>
+
+        <!-- NOTIFICATION ALERTS -->
+        <?php if(!empty($success_msg)): ?>
+            <div class="alert alert-success">
+                <i class="fas fa-check-circle"></i>
+                <span><?= htmlspecialchars($success_msg) ?></span>
+            </div>
+        <?php endif; ?>
+
+        <?php if(!empty($error_msg)): ?>
+            <div class="alert alert-danger">
+                <i class="fas fa-exclamation-circle"></i>
+                <span><?= htmlspecialchars($error_msg) ?></span>
+            </div>
+        <?php endif; ?>
+
+        <!-- STATS GRID -->
+        <div class="stats-grid">
+            <div class="stat-card">
+                <div class="stat-details">
+                    <h4>Total Bookings</h4>
+                    <h3><?= number_format($total) ?></h3>
+                </div>
+                <div class="stat-icon blue">
+                    <i class="fa-solid fa-ticket"></i>
+                </div>
+            </div>
+
+            <div class="stat-card">
+                <div class="stat-details">
+                    <h4>Pending</h4>
+                    <h3><?= number_format($pending) ?></h3>
+                </div>
+                <div class="stat-icon orange">
+                    <i class="fa-solid fa-clock"></i>
+                </div>
+            </div>
+
+            <div class="stat-card">
+                <div class="stat-details">
+                    <h4>Approved</h4>
+                    <h3><?= number_format($approved) ?></h3>
+                </div>
+                <div class="stat-icon green">
+                    <i class="fa-solid fa-circle-check"></i>
+                </div>
+            </div>
+
+            <div class="stat-card">
+                <div class="stat-details">
+                    <h4>Rejected</h4>
+                    <h3><?= number_format($rejected) ?></h3>
+                </div>
+                <div class="stat-icon red">
+                    <i class="fa-solid fa-circle-xmark"></i>
+                </div>
+            </div>
+
+            <div class="stat-card">
+                <div class="stat-details">
+                    <h4>Refunded</h4>
+                    <h3><?= number_format($refunded) ?></h3>
+                </div>
+                <div class="stat-icon cyan">
+                    <i class="fa-solid fa-undo"></i>
+                </div>
+            </div>
+        </div>
+
+        <!-- RECENT BOOKINGS TABLE CARD -->
+        <div class="card">
+            
+            <div class="card-header-flex">
+                <h3>Recent Trip Bookings</h3>
+                
+                <div class="search-box-container">
+                    <i class="fa-solid fa-search"></i>
+                    <input type="text" id="searchInput" placeholder="Search bookings...">
+                </div>
+            </div>
+
+            <div class="table-responsive">
+                <table class="modern-table" id="bookingTable">
+                    <thead>
+                        <tr>
+                            <th style="width: 50px;">SL</th>
+                            <th>Customer</th>
+                            <th>Trip Package</th>
+                            <th>Seats</th>
+                            <th>Seat No</th>
+                            <th>Mobile</th>
+                            <th>Total</th>
+                            <th>Paid</th>
+                            <th>Due</th>
+                            <th>Discount</th>
+                            <th>Payment</th>
+                            <th style="min-width: 180px;">Notes & Refund</th>
+                            <th>Confirmed By</th>
+                            <th>Status</th>
+                            <th>Actions</th>
+                            <th>Invoice</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php
+                        $sl = 1;
+                        if ($result && $result->num_rows > 0):
+                            while($row = $result->fetch_assoc()):
+                                $totalPrice = $row['persons'] * $row['price'];
+                                $firstLetter = strtoupper(substr($row['name'] ?? 'C', 0, 1));
+                        ?>
+                        <tr>
+                            <td style="color: var(--slate-600); font-weight: 600;"><?= $sl++ ?></td>
+                            <td>
+                                <div class="user-meta-flex">
+                                    <div class="user-avatar-circle"><?= $firstLetter ?></div>
+                                    <strong style="color: var(--dark);"><?= htmlspecialchars($row['name']) ?></strong>
+                                </div>
+                            </td>
+                            <td><?= htmlspecialchars($row['title'] ?? 'N/A') ?></td>
+                            <td style="font-weight: 700; color: var(--slate-700);"><?= htmlspecialchars($row['persons']) ?></td>
+                            <td style="font-weight: 700; color: var(--primary);"><?= !empty($row['seat_number']) ? htmlspecialchars($row['seat_number']) : '-' ?></td>
+                            <td><?= htmlspecialchars($row['mobile']) ?></td>
+                            <td style="font-weight: 700; color: var(--dark);">৳<?= number_format($totalPrice) ?></td>
+                            <td style="font-weight: 700; color: var(--success);">৳<?= number_format($row['advance']) ?></td>
+                            <td style="font-weight: 700; color: <?= $row['due'] > 0 ? '#ef4444' : 'var(--slate-600)' ?>;">৳<?= number_format($row['due']) ?></td>
+                            <td style="color: var(--slate-600);">৳<?= number_format($row['discount']) ?></td>
+                            <td style="font-weight: 600; color: var(--slate-700);"><?= !empty($row['payment_method']) ? htmlspecialchars($row['payment_method']) : '-' ?></td>
+                            <td>
+                                <?php if(!empty($row['note'])): ?>
+                                    <div class="note-item">
+                                        <span style="font-size: 10px; color: var(--slate-600); font-weight: 700; text-transform: uppercase; display: block; line-height: 1.2;">Booking Note:</span>
+                                        <span style="display: inline-block; max-width: 200px; word-break: break-word; font-size: 12.5px;"><?= htmlspecialchars($row['note']) ?></span>
+                                    </div>
+                                <?php endif; ?>
+                                
+                                <?php if($row['status'] == 'Refunded'): ?>
+                                    <div class="note-item" style="margin-top: 5px; border-top: 1px dashed var(--slate-200); padding-top: 4px;">
+                                        <span style="font-size: 10px; color: var(--info); font-weight: 800; text-transform: uppercase; display: block; line-height: 1.2;">Refund Details:</span>
+                                        <small style="display: block; color: var(--info); font-weight: 700; font-size: 11.5px;">৳<?= number_format($row['refund_amount']) ?> via <?= htmlspecialchars($row['refund_method']) ?></small>
+                                        <?php if(!empty($row['refund_note'])): ?>
+                                            <span style="display: inline-block; max-width: 200px; word-break: break-word; color: var(--slate-700); font-style: italic; font-size: 12px;">
+                                                "<?= htmlspecialchars($row['refund_note']) ?>"
+                                            </span>
+                                        <?php endif; ?>
+                                    </div>
+                                <?php endif; ?>
+
+                                <?php if(empty($row['note']) && $row['status'] != 'Refunded'): ?>
+                                    <span style="color: var(--slate-600);">-</span>
+                                <?php endif; ?>
+                            </td>
+                            <td style="font-weight: 600; color: var(--slate-700);"><?= !empty($row['confirmed_by']) ? htmlspecialchars($row['confirmed_by']) : '-' ?></td>
+                            <td>
+                                <span class="badge-status <?= strtolower($row['status']) ?>">
+                                    <?= htmlspecialchars($row['status']) ?>
+                                </span>
+                            </td>
+                            <td>
+                                <div class="actions">
+                                    <?php if($row['status'] == 'Pending'): ?>
+                                        <button type="button" class="btn-action-small btn-approve" 
+                                                onclick="openApproveModal(<?= $row['id'] ?>, <?= $totalPrice ?>)">
+                                            Approve
+                                        </button>
+                                        <a href="?action=reject&id=<?= $row['id'] ?>" class="btn-action-small btn-reject" 
+                                           onclick="return confirm('Reject this booking request?')">
+                                            Reject
+                                        </a>
+                                    <?php elseif($row['status'] == 'Approved'): ?>
+                                        <button type="button" class="btn-action-small btn-refund" 
+                                                onclick="openRefundModal(<?= $row['id'] ?>, <?= $row['advance'] ?>)">
+                                            Refund
+                                        </button>
+                                    <?php else: ?>
+                                        <span style="font-size: 12px; color: var(--slate-600); font-weight: 700;">-</span>
+                                    <?php endif; ?>
+                                </div>
+                            </td>
+                            <td>
+                                <button type="button" class="btn-action-small btn-invoice"
+                                        onclick="openInvoice(
+                                            '<?= $row['id'] ?>',
+                                            '<?= htmlspecialchars($row['name'], ENT_QUOTES) ?>',
+                                            '<?= htmlspecialchars($row['mobile'], ENT_QUOTES) ?>',
+                                            '<?= htmlspecialchars($row['title'], ENT_QUOTES) ?>',
+                                            '<?= $row['persons'] ?>',
+                                            '<?= number_format($totalPrice) ?>',
+                                            '<?= number_format($row['advance']) ?>',
+                                            '<?= number_format($row['due']) ?>',
+                                            '<?= number_format($row['discount']) ?>',
+                                            '<?= htmlspecialchars($row['payment_method'], ENT_QUOTES) ?>',
+                                            '<?= $row['status'] ?>',
+                                            '<?= htmlspecialchars($row['seat_number'] ?? '', ENT_QUOTES) ?>'
+                                        )">
+                                    <i class="fas fa-file-invoice"></i> Invoice
+                                </button>
+                            </td>
+                        </tr>
+                        <?php 
+                            endwhile;
+                        else:
+                        ?>
+                        <tr>
+                            <td colspan="14" style="text-align: center; color: var(--slate-600); padding: 30px;">
+                                No trip bookings found
+                            </td>
+                        </tr>
+                        <?php endif; ?>
+                    </tbody>
+                </table>
+            </div>
+
+        </div>
+
+    </div>
+
+    <!-- 1. APPROVE BOOKING MODAL -->
+    <div class="modal-overlay" id="approveModal">
+        <div class="modal-wrapper">
+            <h3>Confirm Approve Booking</h3>
+            <form method="POST">
+                <input type="hidden" name="booking_id" id="booking_id">
+                <input type="hidden" id="total_price">
+
+                <div class="form-group">
+                    <label for="advance">Advance Amount Paid</label>
+                    <input type="number" name="advance" id="advance" class="form-control" min="0" step="0.01" required>
+                </div>
+
+                <div class="form-row-2col">
+                    <div class="form-group">
+                        <label for="discountInput">Discount Given</label>
+                        <input type="number" name="discount" id="discountInput" class="form-control" value="0" min="0">
+                    </div>
+                    <div class="form-group">
+                        <label for="due">Remaining Due</label>
+                        <input type="text" name="due" id="due" class="form-control" readonly>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label for="seat_number">Assign Seat Number(s)</label>
+                    <input type="text" name="seat_number" id="seat_number" class="form-control" placeholder="e.g. A1, A2">
+                </div>
+
+                <div class="form-group">
+                    <label for="payment_method">Payment Method</label>
+                    <select name="payment_method" id="payment_method" class="form-control" required>
+                        <option value="">Select Gateway</option>
+                        <option value="Cash">Cash</option>
+                        <option value="Bkash">Bkash</option>
+                        <option value="Nagad">Nagad</option>
+                        <option value="Bank">Bank</option>
+                        <option value="Others">Others</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="note">Note (Optional)</label>
+                    <textarea name="note" id="note" class="form-control" rows="2" placeholder="Internal booking notes..."></textarea>
+                </div>
+
+                <div class="modal-actions-footer">
+                    <button type="button" class="btn-cancel-modal" onclick="closeModal('approveModal')">Cancel</button>
+                    <button type="submit" name="approve_submit" class="btn-confirm-modal">Confirm Approve</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 2. CREATE BOOKING MODAL -->
+    <div class="modal-overlay" id="createBookingModal">
+        <div class="modal-wrapper" style="max-width: 500px;">
+            <h3>Book a Trip Package</h3>
+            <form method="POST" id="createBookingForm">
+                
+                <div class="form-group">
+                    <label for="create_trip_id">Select Trip Package</label>
+                    <select name="trip_id" id="create_trip_id" class="form-control" onchange="calculateCreateTotal()" required>
+                        <option value="">Select Package</option>
+                        <?php
+                        // Fetch available trips
+                        $trips_list = $mysqli->query("SELECT id, title, price, total_seats FROM trips ORDER BY id DESC");
+                        while($tr = $trips_list->fetch_assoc()):
+                            // Check seats
+                            $bk = $mysqli->query("SELECT SUM(persons) as total FROM trip_bookings WHERE trip_id={$tr['id']} AND status='Approved'")->fetch_assoc();
+                            $bk_seats = $bk['total'] ?? 0;
+                            $av_seats = $tr['total_seats'] - $bk_seats;
+                            if($av_seats < 0) $av_seats = 0;
+                        ?>
+                            <option value="<?= $tr['id'] ?>" data-price="<?= $tr['price'] ?>" data-available="<?= $av_seats ?>">
+                                <?= htmlspecialchars($tr['title']) ?> (৳<?= number_format($tr['price']) ?>) - <?= $av_seats ?> Seats Left
+                            </option>
+                        <?php endwhile; ?>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="create_name">Customer Name</label>
+                    <input type="text" name="name" id="create_name" class="form-control" required>
+                </div>
+
+                <div class="form-row-2col">
+                    <div class="form-group">
+                        <label for="create_mobile">Mobile Number</label>
+                        <input type="text" name="mobile" id="create_mobile" class="form-control" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="create_persons">Number of Persons</label>
+                        <input type="number" name="persons" id="create_persons" class="form-control" min="1" value="1" oninput="calculateCreateTotal()" required>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label for="create_seat">Seat Number(s) (Optional)</label>
+                    <input type="text" name="seat_number" id="create_seat" class="form-control" placeholder="e.g. A3, A4">
+                </div>
+
+                <div class="form-row-2col">
+                    <div class="form-group">
+                        <label for="create_advance">Advance Paid</label>
+                        <input type="number" name="advance" id="create_advance" class="form-control" min="0" value="0" oninput="calculateCreateTotal()">
+                    </div>
+                    <div class="form-group">
+                        <label for="create_discount">Discount Given</label>
+                        <input type="number" name="discount" id="create_discount" class="form-control" min="0" value="0" oninput="calculateCreateTotal()">
+                    </div>
+                </div>
+
+                <div class="form-row-2col">
+                    <div class="form-group">
+                        <label>Total Price</label>
+                        <input type="text" id="create_total_display" class="form-control" value="৳0" readonly>
+                    </div>
+                    <div class="form-group">
+                        <label>Remaining Due</label>
+                        <input type="text" id="create_due_display" class="form-control" value="৳0" readonly>
+                    </div>
+                </div>
+
+                <div class="form-row-2col">
+                    <div class="form-group">
+                        <label for="create_payment">Payment Gateway</label>
+                        <select name="payment_method" id="create_payment" class="form-control" required>
+                            <option value="">Select Gateway</option>
+                            <option value="Cash">Cash</option>
+                            <option value="Bkash">Bkash</option>
+                            <option value="Nagad">Nagad</option>
+                            <option value="Bank">Bank</option>
+                            <option value="Others">Others</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="create_status">Status</label>
+                        <select name="status" id="create_status" class="form-control">
+                            <option value="Approved">Approved</option>
+                            <option value="Pending">Pending</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label for="create_note">Internal Note</label>
+                    <textarea name="note" id="create_note" class="form-control" rows="2"></textarea>
+                </div>
+
+                <div class="modal-actions-footer">
+                    <button type="button" class="btn-cancel-modal" onclick="closeModal('createBookingModal')">Cancel</button>
+                    <button type="submit" name="create_booking_submit" class="btn-confirm-modal">Create Booking</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 3. REFUND BOOKING MODAL -->
+    <div class="modal-overlay" id="refundModal">
+        <div class="modal-wrapper">
+            <h3>Process Refund</h3>
+            <form method="POST">
+                <input type="hidden" name="refund_booking_id" id="refund_booking_id">
+
+                <div class="form-group">
+                    <label for="refund_amount">Refund Amount</label>
+                    <input type="number" name="refund_amount" id="refund_amount" class="form-control" min="0" step="0.01" required>
+                    <small style="color: var(--slate-600); margin-top: 4px; display: block;">
+                        Maximum refund allowed: <span style="font-weight: 700;" id="max_refund_label">৳0</span>
+                    </small>
+                </div>
+
+                <div class="form-group">
+                    <label for="refund_method">Refund Payment Method</label>
+                    <select name="refund_method" id="refund_method" class="form-control" required>
+                        <option value="">Select Gateway</option>
+                        <option value="Cash">Cash</option>
+                        <option value="Bkash">Bkash</option>
+                        <option value="Nagad">Nagad</option>
+                        <option value="Bank">Bank</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="refund_note">Refund Note / Reason</label>
+                    <textarea name="refund_note" id="refund_note" class="form-control" rows="3" placeholder="State reason for refund..." required></textarea>
+                </div>
+
+                <div class="modal-actions-footer">
+                    <button type="button" class="btn-cancel-modal" onclick="closeModal('refundModal')">Cancel</button>
+                    <button type="submit" name="refund_submit" class="btn-confirm-modal" style="background: linear-gradient(135deg, var(--info), #0369a1);">Process Refund</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 4. INVOICE MODAL -->
+    <div class="invoice-modal-overlay" id="invoiceModal">
+        <div class="invoice-container" id="invoicePrintArea">
+            
+            <div class="invoice-header-box">
+                <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 15px;">
+                    <div>
+                        <h1>BONDHU TRAVEL</h1>
+                        <p>Tour & Travel Agency</p>
+                    </div>
+                    <div style="text-align: right; font-size: 13px; line-height: 1.6; color: #cbd5e1;">
+                        Mobile: +8801816-974779<br>
+                        Email: info@bondhutravel.com<br>
+                        Website: www.bondhutravel.com
+                    </div>
+                </div>
+            </div>
+
+            <div class="invoice-body-box">
+                <div class="invoice-meta-grid">
+                    <div class="invoice-details-card">
+                        <h4>Customer Information</h4>
+                        <p><strong>Name:</strong> <span id="inv_name"></span></p>
+                        <p><strong>Mobile:</strong> <span id="inv_mobile"></span></p>
+                    </div>
+
+                    <div class="invoice-details-card">
+                        <h4>Invoice Reference</h4>
+                        <p><strong>Invoice ID:</strong> #<span id="inv_id"></span></p>
+                        <p><strong>Booking Status:</strong> <span id="inv_status" style="font-weight: 700; text-transform: uppercase;"></span></p>
+                        <p><strong>Date:</strong> <?= date('d M Y') ?></p>
+                    </div>
+                </div>
+
+                <table class="invoice-summary-table">
+                    <thead>
+                        <tr>
+                            <th>Trip Package Details</th>
+                            <th style="text-align: center; width: 100px;">Persons</th>
+                            <th style="text-align: right; width: 120px;">Seat No</th>
+                            <th style="text-align: right; width: 150px;">Total Price</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td id="inv_trip" style="font-weight: 700; color: var(--dark);"></td>
+                            <td id="inv_person" style="text-align: center; font-weight: 700;"></td>
+                            <td id="inv_seat" style="text-align: right; font-weight: 700; color: var(--primary);"></td>
+                            <td style="text-align: right; font-weight: 700; color: var(--dark);">৳<span id="inv_total"></span></td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <div class="invoice-calculation-flex">
+                    <div class="calculation-card">
+                        <div class="calculation-row">
+                            <span>Subtotal</span>
+                            <strong>৳<span id="inv_total2"></span></strong>
+                        </div>
+                        <div class="calculation-row">
+                            <span>Discount Given</span>
+                            <strong>- ৳<span id="inv_discount"></span></strong>
+                        </div>
+                        <div class="calculation-row">
+                            <span>Paid Advance</span>
+                            <strong style="color: var(--success);">৳<span id="inv_advance"></span></strong>
+                        </div>
+                        <div class="calculation-row grand-total">
+                            <span>Balance Due</span>
+                            <span>৳<span id="inv_due"></span></span>
+                        </div>
+                        <div class="calculation-row" style="margin-top: 10px; border-top: 1px dashed var(--slate-200); padding-top: 8px;">
+                            <span>Payment Method</span>
+                            <strong id="inv_payment"></strong>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="invoice-actions-footer">
+                <button type="button" class="btn-cancel-modal" onclick="closeInvoice()">Close</button>
+                <button type="button" class="btn-confirm-modal" onclick="downloadInvoice()">
+                    <i class="fas fa-print"></i> Print Invoice
+                </button>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- JAVASCRIPT ACTIONS -->
+    <script>
+        /* MODAL OPEN/CLOSE CONTROLS */
+        function openApproveModal(id, total) {
+            document.getElementById('approveModal').style.display = 'flex';
+            document.getElementById('booking_id').value = id;
+            document.getElementById('total_price').value = total;
+            document.getElementById('advance').value = '';
+            document.getElementById('discountInput').value = '0';
+            document.getElementById('due').value = total;
+            document.getElementById('seat_number').value = '';
+        }
+
+        function openCreateBookingModal() {
+            document.getElementById('createBookingModal').style.display = 'flex';
+            document.getElementById('createBookingForm').reset();
+            calculateCreateTotal();
+        }
+
+        function openRefundModal(id, advance) {
+            document.getElementById('refundModal').style.display = 'flex';
+            document.getElementById('refund_booking_id').value = id;
+            document.getElementById('refund_amount').value = advance;
+            document.getElementById('refund_amount').max = advance;
+            document.getElementById('max_refund_label').innerText = "৳" + parseFloat(advance).toLocaleString();
+            document.getElementById('refund_note').value = '';
+        }
+
+        function closeModal(modalId) {
+            document.getElementById(modalId).style.display = 'none';
+        }
+
+        /* APPROVAL DUE CALCULATION */
+        function calculateDue() {
+            const total = parseFloat(document.getElementById('total_price').value) || 0;
+            const advance = parseFloat(document.getElementById('advance').value) || 0;
+            const discount = parseFloat(document.getElementById('discountInput').value) || 0;
+            
+            let due = total - advance - discount;
+            if(due < 0) {
+                due = 0;
+            }
+            document.getElementById('due').value = due.toFixed(2);
+        }
+
+        document.getElementById('advance')?.addEventListener('input', calculateDue);
+        document.getElementById('discountInput')?.addEventListener('input', calculateDue);
+
+        /* CREATE BOOKING DYNAMIC CALCULATION */
+        function calculateCreateTotal() {
+            const select = document.getElementById('create_trip_id');
+            const selectedOption = select.options[select.selectedIndex];
+            
+            if(!selectedOption || select.value === "") {
+                document.getElementById('create_total_display').value = "৳0";
+                document.getElementById('create_due_display').value = "৳0";
+                return;
+            }
+
+            const price = parseFloat(selectedOption.getAttribute('data-price')) || 0;
+            const available = parseInt(selectedOption.getAttribute('data-available')) || 0;
+            const persons = parseInt(document.getElementById('create_persons').value) || 1;
+            const advance = parseFloat(document.getElementById('create_advance').value) || 0;
+            const discount = parseFloat(document.getElementById('create_discount').value) || 0;
+
+            // Warn if persons > available
+            if (persons > available) {
+                document.getElementById('create_persons').style.borderColor = 'var(--danger)';
+            } else {
+                document.getElementById('create_persons').style.borderColor = 'var(--slate-200)';
+            }
+
+            const total = price * persons;
+            let due = total - advance - discount;
+            if (due < 0) {
+                due = 0;
+            }
+
+            document.getElementById('create_total_display').value = "৳" + total.toLocaleString();
+            document.getElementById('create_due_display').value = "৳" + due.toLocaleString();
+        }
+
+        /* INVOICE VIEWER */
+        function openInvoice(id, name, mobile, trip, persons, total, advance, due, discount, payment, status, seat) {
+            document.getElementById('invoiceModal').style.display = 'flex';
+            document.getElementById('inv_id').innerText = id;
+            document.getElementById('inv_name').innerText = name;
+            document.getElementById('inv_mobile').innerText = mobile;
+            document.getElementById('inv_trip').innerText = trip;
+            document.getElementById('inv_person').innerText = persons;
+            document.getElementById('inv_seat').innerText = seat ? seat : '-';
+            document.getElementById('inv_total').innerText = total;
+            document.getElementById('inv_total2').innerText = total;
+            document.getElementById('inv_advance').innerText = advance;
+            document.getElementById('inv_due').innerText = due;
+            document.getElementById('inv_discount').innerText = discount;
+            document.getElementById('inv_payment').innerText = payment ? payment : '-';
+            document.getElementById('inv_status').innerText = status;
+        }
+
+        function closeInvoice() {
+            document.getElementById('invoiceModal').style.display = 'none';
+        }
+
+        function downloadInvoice() {
+            window.print();
+        }
+
+        /* CLICK OUTSIDE MODALS TO CLOSE */
+        window.addEventListener('click', function(e) {
+            const approveModal = document.getElementById('approveModal');
+            const createModal = document.getElementById('createBookingModal');
+            const refundModal = document.getElementById('refundModal');
+            const invoiceModal = document.getElementById('invoiceModal');
+
+            if (e.target === approveModal) approveModal.style.display = 'none';
+            if (e.target === createModal) createModal.style.display = 'none';
+            if (e.target === refundModal) refundModal.style.display = 'none';
+            if (e.target === invoiceModal) invoiceModal.style.display = 'none';
+        });
+
+        /* SEARCH FILTER */
+        document.getElementById('searchInput')?.addEventListener('keyup', function() {
+            const value = this.value.toLowerCase();
+            const rows = document.querySelectorAll('#bookingTable tbody tr');
+            
+            rows.forEach(row => {
+                const text = row.innerText.toLowerCase();
+                if (row.cells.length > 1) {
+                    row.style.display = text.includes(value) ? '' : 'none';
+                }
+            });
+        });
+    </script>
+
+</body>
+</html>
