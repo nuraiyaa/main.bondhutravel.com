@@ -10,8 +10,26 @@ if(!isset($_SESSION['admin'])) {
 
 $conn->set_charset("utf8mb4");
 
-// Ensure note column exists (safe migration)
+// Ensure required columns exist (safe migration)
 $conn->query("ALTER TABLE boat_bookings ADD COLUMN IF NOT EXISTS note TEXT NULL DEFAULT NULL");
+$conn->query("ALTER TABLE boat_bookings ADD COLUMN IF NOT EXISTS booking_group_id VARCHAR(50) NULL DEFAULT NULL AFTER id");
+$conn->query("ALTER TABLE boat_bookings ADD INDEX IF NOT EXISTS idx_group_id (booking_group_id)");
+
+// Fill missing booking_group_id for existing rows
+$conn->query("UPDATE boat_bookings SET booking_group_id = CONCAT('B-', id) WHERE booking_group_id IS NULL OR booking_group_id = ''");
+
+// Auto-group rows with identical customer name, phone, checkin, destination created at the same minute
+$conn->query("
+    UPDATE boat_bookings b1
+    INNER JOIN boat_bookings b2 
+    ON b1.phone = b2.phone 
+    AND b1.checkin = b2.checkin 
+    AND b1.destination = b2.destination
+    AND b1.name = b2.name
+    AND ABS(TIMESTAMPDIFF(SECOND, b1.created_at, b2.created_at)) < 60
+    SET b1.booking_group_id = CONCAT('GRP-', DATE_FORMAT(b2.created_at, '%Y%m%d%H%i%s'), '-', b2.phone)
+    WHERE b1.booking_group_id LIKE 'B-%' AND b2.booking_group_id LIKE 'B-%'
+");
 
 // ===== FULL DAY BLOCK =====
 if(isset($_POST['block_full_day'])){
@@ -59,10 +77,12 @@ if($search){
 }
 
 if($status){
+    $status = $conn->real_escape_string($status);
     $where .= " AND status='$status'";
 }
 
 if($date){
+    $date = $conn->real_escape_string($date);
     $where .= " AND DATE(checkin)='$date'";
 }
 
@@ -77,19 +97,47 @@ if($agent_code){
     $where .= " AND agent_code LIKE '%$agent_code%'";
 }
 
-// ===== TOTAL COUNT =====
-$totalQuery = $conn->query("SELECT COUNT(*) as total FROM boat_bookings $where");
-$totalRows = $totalQuery->fetch_assoc()['total'];
+// ===== TOTAL COUNT (Grouped) =====
+$totalQuery = $conn->query("SELECT COUNT(DISTINCT booking_group_id) as total FROM boat_bookings $where");
+$totalRows = $totalQuery ? ($totalQuery->fetch_assoc()['total'] ?? 0) : 0;
 $totalPages = ceil($totalRows / $limit);
 
-// ===== MAIN QUERY =====
-$query = "SELECT * FROM boat_bookings $where ORDER BY id DESC LIMIT $start, $limit";
+// ===== MAIN GROUPED QUERY =====
+$query = "
+    SELECT 
+        booking_group_id,
+        MIN(id) as primary_id,
+        GROUP_CONCAT(id ORDER BY id ASC) as all_ids,
+        MIN(name) as name,
+        MIN(phone) as phone,
+        MIN(agent_code) as agent_code,
+        MIN(destination) as destination,
+        MIN(checkin) as checkin,
+        SUM(person) as total_guests,
+        SUM(total) as grand_total,
+        SUM(advance) as grand_advance,
+        SUM(discount) as grand_discount,
+        SUM(due) as grand_due,
+        MIN(status) as status,
+        MIN(payment_method) as payment_method,
+        MIN(confirmed_by) as confirmed_by,
+        MIN(note) as note,
+        MIN(refund_amount) as refund_amount,
+        MIN(refund_method) as refund_method,
+        MIN(refund_note) as refund_note,
+        GROUP_CONCAT(CONCAT(room_name, ' (', ac_option, ') [No: ', room_no, ']') ORDER BY room_no ASC SEPARATOR '||') as rooms_list
+    FROM boat_bookings
+    $where
+    GROUP BY booking_group_id
+    ORDER BY primary_id DESC
+    LIMIT $start, $limit
+";
 $result = $conn->query($query);
 
 // ===== STATS =====
-$stat_total = $conn->query("SELECT COUNT(*) as t FROM boat_bookings")->fetch_assoc()['t'] ?? 0;
-$stat_confirmed = $conn->query("SELECT COUNT(*) as t FROM boat_bookings WHERE status='Confirmed'")->fetch_assoc()['t'] ?? 0;
-$stat_pending = $conn->query("SELECT COUNT(*) as t FROM boat_bookings WHERE status='Pending'")->fetch_assoc()['t'] ?? 0;
+$stat_total = $conn->query("SELECT COUNT(DISTINCT booking_group_id) as t FROM boat_bookings")->fetch_assoc()['t'] ?? 0;
+$stat_confirmed = $conn->query("SELECT COUNT(DISTINCT booking_group_id) as t FROM boat_bookings WHERE status='Confirmed'")->fetch_assoc()['t'] ?? 0;
+$stat_pending = $conn->query("SELECT COUNT(DISTINCT booking_group_id) as t FROM boat_bookings WHERE status='Pending'")->fetch_assoc()['t'] ?? 0;
 $stat_revenue_query = $conn->query("SELECT SUM(total) as t FROM boat_bookings WHERE status='Confirmed'");
 $stat_revenue = $stat_revenue_query ? ($stat_revenue_query->fetch_assoc()['t'] ?? 0) : 0;
 ?>
@@ -534,6 +582,111 @@ $stat_revenue = $stat_revenue_query ? ($stat_revenue_query->fetch_assoc()['t'] ?
 
         .modal-card.confirm-modal-size {
             max-width: 480px;
+        }
+
+        .modal-card.create-booking-modal-size {
+            max-width: 820px;
+        }
+
+        .rooms-section-wrapper {
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 14px;
+            padding: 18px;
+            margin-bottom: 20px;
+        }
+
+        .rooms-section-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 14px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid #e2e8f0;
+        }
+
+        .rooms-section-header h4 {
+            margin: 0;
+            font-size: 15px;
+            font-weight: 700;
+            color: var(--dark);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .btn-add-room {
+            background: var(--primary);
+            color: #ffffff;
+            border: none;
+            padding: 7px 14px;
+            border-radius: 8px;
+            font-size: 13px;
+            font-weight: 700;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            transition: all 0.2s ease;
+        }
+
+        .btn-add-room:hover {
+            background: var(--primary-hover);
+        }
+
+        .room-selection-row {
+            background: #ffffff;
+            border: 1px solid var(--slate-200);
+            border-radius: 12px;
+            padding: 14px;
+            margin-bottom: 12px;
+            position: relative;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+        }
+
+        .room-row-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+        }
+
+        .room-row-title {
+            font-size: 13px;
+            font-weight: 700;
+            color: var(--slate-700);
+        }
+
+        .btn-remove-room {
+            background: #fee2e2;
+            color: var(--danger);
+            border: 1px solid #fca5a5;
+            padding: 4px 10px;
+            border-radius: 6px;
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            transition: all 0.2s;
+        }
+
+        .btn-remove-room:hover {
+            background: #ef4444;
+            color: #ffffff;
+        }
+
+        .room-row-grid {
+            display: grid;
+            grid-template-columns: 2.2fr 1fr 1fr 1fr 1fr;
+            gap: 10px;
+        }
+
+        @media(max-width: 768px) {
+            .room-row-grid {
+                grid-template-columns: 1fr 1fr;
+            }
         }
 
         .modal-header {
@@ -1042,14 +1195,20 @@ $stat_revenue = $stat_revenue_query ? ($stat_revenue_query->fetch_assoc()['t'] ?
                     </thead>
                     <tbody>
                         <?php 
-                        if ($result->num_rows > 0) {
+                        if ($result && $result->num_rows > 0) {
                             while($row = $result->fetch_assoc()){ 
+                                $grp_id = $row['booking_group_id'];
+                                $rooms_array = explode('||', $row['rooms_list']);
+                                $rooms_display = implode(', ', $rooms_array);
                         ?>
                             <tr>
-                                <td><strong>#<?php echo $row['id']; ?></strong></td>
+                                <td><strong>#<?php echo $row['primary_id']; ?></strong></td>
                                 <td>
-                                    <span class="badge-pill blue"><?php echo htmlspecialchars($row['room_name']); ?></span>
-                                    <br><small style="color:#64748b;">No: <?php echo $row['room_no']; ?> | <?php echo htmlspecialchars($row['ac_option']); ?></small>
+                                    <?php foreach($rooms_array as $r_item) { ?>
+                                        <div style="margin-bottom: 4px;">
+                                            <span class="badge-pill blue"><?php echo htmlspecialchars($r_item); ?></span>
+                                        </div>
+                                    <?php } ?>
                                 </td>
                                 <td>
                                     <strong><?php echo htmlspecialchars($row['name']); ?></strong>
@@ -1066,18 +1225,18 @@ $stat_revenue = $stat_revenue_query ? ($stat_revenue_query->fetch_assoc()['t'] ?
                                 </td>
                                 <td><span style="font-weight: 600; font-size: 13px;"><?php echo htmlspecialchars($row['destination']); ?></span></td>
                                 <td><span style="white-space: nowrap; font-weight: 500;"><i class="far fa-calendar-alt text-primary"></i> <?php echo htmlspecialchars($row['checkin']); ?></span></td>
-                                <td><strong><?php echo htmlspecialchars($row['person']); ?></strong></td>
+                                <td><strong><?php echo htmlspecialchars($row['total_guests']); ?></strong></td>
                                 <td>
                                     <div style="font-size: 13px;">
-                                        Total: <strong style="color:var(--primary);">৳<?php echo number_format($row['total']); ?></strong>
-                                        <?php if($row['advance'] > 0){ ?>
-                                            <br>Paid: <strong style="color:var(--success);">৳<?php echo number_format($row['advance']); ?></strong>
+                                        Total: <strong style="color:var(--primary);">৳<?php echo number_format($row['grand_total']); ?></strong>
+                                        <?php if($row['grand_advance'] > 0){ ?>
+                                            <br>Paid: <strong style="color:var(--success);">৳<?php echo number_format($row['grand_advance']); ?></strong>
                                         <?php } ?>
-                                        <?php if($row['discount'] > 0){ ?>
-                                            <br>Disc: <strong style="color:var(--warning);">৳<?php echo number_format($row['discount']); ?></strong>
+                                        <?php if($row['grand_discount'] > 0){ ?>
+                                            <br>Disc: <strong style="color:var(--warning);">৳<?php echo number_format($row['grand_discount']); ?></strong>
                                         <?php } ?>
-                                        <?php if($row['due'] > 0){ ?>
-                                            <br>Due: <strong style="color:var(--danger);">৳<?php echo number_format($row['due']); ?></strong>
+                                        <?php if($row['grand_due'] > 0){ ?>
+                                            <br>Due: <strong style="color:var(--danger);">৳<?php echo number_format($row['grand_due']); ?></strong>
                                         <?php } ?>
                                     </div>
                                 </td>
@@ -1124,7 +1283,7 @@ $stat_revenue = $stat_revenue_query ? ($stat_revenue_query->fetch_assoc()['t'] ?
                                         $raw_status = trim($row['status']);
                                         if($raw_status === 'Confirmed'){
                                             echo "<span class='badge-status confirmed' style='margin-bottom: 5px;'><i class='fas fa-check-circle'></i> Confirmed</span>";
-                                            echo "<button type='button' class='btn-action refund refundBtn' data-id='".$row['id']."' data-name='".htmlspecialchars($row['name'])."' data-advance='".$row['advance']."' title='Refund Booking'><i class='fas fa-undo-alt'></i> Refund</button>";
+                                            echo "<button type='button' class='btn-action refund refundBtn' data-id='".htmlspecialchars($grp_id)."' data-name='".htmlspecialchars($row['name'])."' data-advance='".$row['grand_advance']."' title='Refund Booking'><i class='fas fa-undo-alt'></i> Refund</button>";
                                         } elseif($raw_status === 'Cancelled'){
                                             echo "<span class='badge-status cancelled'><i class='fas fa-times-circle'></i> Cancelled</span>";
                                         } elseif($raw_status === 'Refunded'){
@@ -1134,10 +1293,10 @@ $stat_revenue = $stat_revenue_query ? ($stat_revenue_query->fetch_assoc()['t'] ?
                                             }
                                         } else {
                                         ?>
-                                            <button type="button" class="btn-action confirm confirmBtn" data-id="<?php echo $row['id']; ?>" data-total="<?php echo $row['total']; ?>" title="Confirm Booking">
+                                            <button type="button" class="btn-action confirm confirmBtn" data-id="<?php echo htmlspecialchars($grp_id); ?>" data-total="<?php echo $row['grand_total']; ?>" title="Confirm Booking">
                                                 <i class="fas fa-check"></i>
                                             </button>
-                                            <a href="cancel_booking.php?id=<?php echo $row['id']; ?>" onclick="return confirm('Cancel this booking?')" class="btn-action cancel" title="Cancel Booking">
+                                            <a href="cancel_booking.php?group_id=<?php echo urlencode($grp_id); ?>" onclick="return confirm('Cancel this booking?')" class="btn-action cancel" title="Cancel Booking">
                                                 <i class="fas fa-times"></i>
                                             </a>
                                         <?php } ?>
@@ -1145,19 +1304,19 @@ $stat_revenue = $stat_revenue_query ? ($stat_revenue_query->fetch_assoc()['t'] ?
                                 </td>
                                 <td>
                                     <button type="button" class="btn-action invoice invoiceBtn" 
-                                        data-id="<?php echo $row['id']; ?>"
+                                        data-id="<?php echo $row['primary_id']; ?>"
                                         data-name="<?php echo htmlspecialchars($row['name']); ?>"
                                         data-phone="<?php echo htmlspecialchars($row['phone']); ?>"
                                         data-agent="<?php echo !empty($row['agent_code']) ? htmlspecialchars($row['agent_code']) : '---'; ?>"
-                                        data-room="<?php echo htmlspecialchars($row['room_name']); ?>"
-                                        data-ac="<?php echo htmlspecialchars($row['ac_option']); ?>"
+                                        data-rooms="<?php echo htmlspecialchars($rooms_display); ?>"
                                         data-checkin="<?php echo htmlspecialchars($row['checkin']); ?>"
-                                        data-person="<?php echo htmlspecialchars($row['person']); ?>"
-                                        data-price="<?php echo htmlspecialchars($row['price']); ?>"
+                                        data-person="<?php echo htmlspecialchars($row['total_guests']); ?>"
+                                        data-price="0"
+                                        data-total="<?php echo htmlspecialchars($row['grand_total']); ?>"
                                         data-destination="<?php echo htmlspecialchars($row['destination']); ?>"
-                                        data-advance="<?php echo htmlspecialchars($row['advance']); ?>"
-                                        data-due="<?php echo htmlspecialchars($row['due']); ?>"
-                                        data-discount="<?php echo htmlspecialchars($row['discount']); ?>"
+                                        data-advance="<?php echo htmlspecialchars($row['grand_advance']); ?>"
+                                        data-due="<?php echo htmlspecialchars($row['grand_due']); ?>"
+                                        data-discount="<?php echo htmlspecialchars($row['grand_discount']); ?>"
                                         data-payment="<?php echo htmlspecialchars($row['payment_method']); ?>"
                                         data-confirmed="<?php echo htmlspecialchars($row['confirmed_by']); ?>"
                                         title="Print Invoice">
@@ -1192,21 +1351,22 @@ $stat_revenue = $stat_revenue_query ? ($stat_revenue_query->fetch_assoc()['t'] ?
 
     <!-- CREATE BOOKING MODAL -->
     <div class="modal-overlay" id="adminBookingModal">
-        <div class="modal-card">
+        <div class="modal-card create-booking-modal-size">
             <div class="modal-header">
                 <h3>➕ Create New Houseboat Booking</h3>
                 <button type="button" class="modal-close" id="closeAdminBookingModal">✕</button>
             </div>
-            <form method="POST" action="admin_create_booking.php">
+            <form method="POST" action="admin_create_booking.php" id="adminBookingForm">
                 <div class="modal-body">
+                    <!-- Customer & Tour Info -->
                     <div class="modal-grid">
                         <div class="form-group">
                             <label>Customer Name *</label>
-                            <input type="text" name="name" class="form-control" placeholder="Full Name" required>
+                            <input type="text" name="name" id="admin_name" class="form-control" placeholder="Full Name" required>
                         </div>
                         <div class="form-group">
                             <label>Phone Number *</label>
-                            <input type="text" name="phone" class="form-control" placeholder="01XXXXXXXXX" required>
+                            <input type="text" name="phone" id="admin_phone" class="form-control" placeholder="01XXXXXXXXX" required>
                         </div>
                         <div class="form-group">
                             <label>Destination *</label>
@@ -1220,45 +1380,35 @@ $stat_revenue = $stat_revenue_query ? ($stat_revenue_query->fetch_assoc()['t'] ?
                             <input type="date" name="checkin" id="admin_checkin" class="form-control" required>
                         </div>
                         <div class="form-group">
-                            <label>Select Room *</label>
-                            <select name="room_no" id="admin_room_no" class="form-control" required>
-                                <option value="">Select Room</option>
-                                <?php
-                                $db_rooms = $conn->query("SELECT * FROM boat_rooms ORDER BY room_no ASC");
-                                if ($db_rooms) {
-                                    while($r = $db_rooms->fetch_assoc()){
-                                        echo "<option value='".$r['room_no']."' data-price='".$r['price']."' data-non-ac-price='".$r['non_ac_price']."' data-capacity='".$r['max_person']."'>
-                                            " . htmlspecialchars($r['room_name']) . " (" . $r['type'] . ", max " . $r['max_person'] . ") | AC: ৳" . number_format($r['price']) . " / Non-AC: ৳" . number_format($r['non_ac_price']) . "
-                                        </option>";
-                                    }
-                                }
-                                ?>
-                            </select>
+                            <label>Agent Code (Optional)</label>
+                            <input type="text" name="agent_code" class="form-control" placeholder="Agent Code">
                         </div>
-                        <div class="form-group">
-                            <label>AC Option *</label>
-                            <select name="ac_option" id="admin_ac_option" class="form-control" required>
-                                <option value="AC" selected>With AC (Standard rate)</option>
-                                <option value="Non-AC">Without AC (Reduced rate)</option>
-                            </select>
+                    </div>
+
+                    <!-- Dynamic Rooms Selection Section -->
+                    <div class="rooms-section-wrapper">
+                        <div class="rooms-section-header">
+                            <h4><i class="fas fa-bed text-primary"></i> Selected Room(s)</h4>
+                            <button type="button" id="btnAddRoomRow" class="btn-add-room">
+                                <i class="fas fa-plus"></i> Add Another Room
+                            </button>
                         </div>
-                        <div class="form-group">
-                            <label>Guests Count *</label>
-                            <input type="number" name="person" id="admin_person" class="form-control" min="1" value="1" required>
+                        <div id="rooms_container">
+                            <!-- Dynamic room rows populated via JS -->
                         </div>
+                    </div>
+
+                    <!-- Financial & Status Grid -->
+                    <div class="modal-grid">
                         <div class="form-group">
-                            <label>Price per Person (BDT) *</label>
-                            <input type="number" name="price" id="admin_price" class="form-control" value="0" required>
-                        </div>
-                        <div class="form-group">
-                            <label>Total Price (BDT)</label>
-                            <input type="number" id="admin_total" class="form-control" style="background:var(--slate-100);" readonly>
+                            <label>Combined Total Price (BDT)</label>
+                            <input type="number" id="admin_total" class="form-control" style="background:var(--slate-100); font-weight:700; color:var(--primary);" readonly value="0">
                         </div>
                         <div class="form-group">
                             <label>Booking Status *</label>
                             <select name="status" id="admin_status" class="form-control" required>
+                                <option value="Confirmed" selected>Confirmed</option>
                                 <option value="Pending">Pending</option>
-                                <option value="Confirmed">Confirmed</option>
                             </select>
                         </div>
                         <div class="form-group">
@@ -1273,26 +1423,24 @@ $stat_revenue = $stat_revenue_query ? ($stat_revenue_query->fetch_assoc()['t'] ?
                             </select>
                         </div>
                         <div class="form-group">
-                            <label>Advance Payment Paid</label>
-                            <input type="number" name="advance" id="admin_advance" class="form-control" value="0">
+                            <label>Advance Payment Paid (BDT)</label>
+                            <input type="number" name="advance" id="admin_advance" class="form-control" value="0" min="0">
                         </div>
                         <div class="form-group">
-                            <label>Discount Amount</label>
-                            <input type="number" name="discount" id="admin_discount" class="form-control" value="0">
+                            <label>Discount Amount (BDT)</label>
+                            <input type="number" name="discount" id="admin_discount" class="form-control" value="0" min="0">
                         </div>
                         <div class="form-group">
-                            <label>Due Amount (Auto)</label>
-                            <input type="number" id="admin_due" class="form-control" style="background:var(--slate-100);" readonly>
-                        </div>
-                        <div class="form-group">
-                            <label>Agent Code (Optional)</label>
-                            <input type="text" name="agent_code" class="form-control" placeholder="Agent Code">
+                            <label>Due Amount (Auto BDT)</label>
+                            <input type="number" id="admin_due" class="form-control" style="background:var(--slate-100); font-weight:700; color:var(--danger);" readonly value="0">
                         </div>
                     </div>
+
                     <div class="form-group" style="margin-bottom: 20px;">
                         <label>Private Booking Notes</label>
                         <textarea name="note" class="form-control" rows="2" placeholder="Write any specific request or notes here..."></textarea>
                     </div>
+
                     <button type="submit" class="btn btn-primary" style="width: 100%; padding: 14px;">
                         <i class="fas fa-save"></i> Save Houseboat Booking
                     </button>
@@ -1518,10 +1666,21 @@ $stat_revenue = $stat_revenue_query ? ($stat_revenue_query->fetch_assoc()['t'] ?
         const closeAdminBookingModal = document.getElementById('closeAdminBookingModal');
 
         openAdminBooking.onclick = function() {
-            adminBookingModal.style.display = 'flex';
-            // Set today as default date
+            roomsContainer.innerHTML = '';
+            roomRowCounter = 0;
+            addRoomRow(); // Initialize with 1 room row
+            
             const today = new Date().toISOString().split('T')[0];
-            document.getElementById('admin_checkin').value = today;
+            const checkinEl = document.getElementById('admin_checkin');
+            if (checkinEl) checkinEl.value = today;
+            
+            const statusEl = document.getElementById('admin_status');
+            if (statusEl) statusEl.value = 'Confirmed';
+
+            adminAdvanceInput.value = '0';
+            adminDiscountInput.value = '0';
+            calculateAdminBooking();
+            adminBookingModal.style.display = 'flex';
         }
 
         closeAdminBookingModal.onclick = function() {
@@ -1544,64 +1703,180 @@ $stat_revenue = $stat_revenue_query ? ($stat_revenue_query->fetch_assoc()['t'] ?
             }
         });
 
-        // Dynamic Calculations inside Create Booking Modal
-        const adminRoomSelect = document.getElementById('admin_room_no');
-        const adminAcOption = document.getElementById('admin_ac_option');
-        const adminPriceInput = document.getElementById('admin_price');
-        const adminPersonInput = document.getElementById('admin_person');
+        // Dynamic Multi-Room Management inside Create Booking Modal
+        const roomsContainer = document.getElementById('rooms_container');
+        const btnAddRoomRow = document.getElementById('btnAddRoomRow');
         const adminTotalInput = document.getElementById('admin_total');
         const adminAdvanceInput = document.getElementById('admin_advance');
         const adminDiscountInput = document.getElementById('admin_discount');
         const adminDueInput = document.getElementById('admin_due');
 
-        function updateAdminPrice() {
-            const selectedOption = adminRoomSelect.options[adminRoomSelect.selectedIndex];
-            if(selectedOption && selectedOption.value) {
-                const isAc = (adminAcOption.value === 'AC');
-                const priceAttr = isAc ? 'data-price' : 'data-non-ac-price';
-                const defaultPrice = parseInt(selectedOption.getAttribute(priceAttr)) || 0;
-                
-                adminPriceInput.value = defaultPrice;
+        // Room options array generated from DB
+        const roomOptionsData = [
+            <?php
+            $db_rooms = $conn->query("SELECT * FROM boat_rooms ORDER BY room_no ASC");
+            if ($db_rooms) {
+                while($r = $db_rooms->fetch_assoc()){
+                    echo "{
+                        room_no: " . $r['room_no'] . ",
+                        name: " . json_encode($r['room_name']) . ",
+                        type: " . json_encode($r['type']) . ",
+                        capacity: " . (int)$r['max_person'] . ",
+                        price: " . (int)$r['price'] . ",
+                        non_ac_price: " . (int)$r['non_ac_price'] . "
+                    },";
+                }
             }
+            ?>
+        ];
+
+        let roomRowCounter = 0;
+
+        function createRoomRowHTML(index) {
+            let optionsHTML = '<option value="">-- Select Room --</option>';
+            roomOptionsData.forEach(r => {
+                optionsHTML += `<option value="${r.room_no}" data-price="${r.price}" data-non-ac-price="${r.non_ac_price}" data-capacity="${r.capacity}">
+                    ${r.name} (${r.type}, max ${r.capacity}) | AC: ৳${r.price.toLocaleString()} / Non-AC: ৳${r.non_ac_price.toLocaleString()}
+                </option>`;
+            });
+
+            return `
+                <div class="room-selection-row" data-index="${index}">
+                    <div class="room-row-header">
+                        <span class="room-row-title"><i class="fas fa-ship text-primary"></i> Room <span class="room-number-label">#${index + 1}</span></span>
+                        <button type="button" class="btn-remove-room btnRemoveRoom" title="Remove Room">
+                            <i class="fas fa-trash-alt"></i> Remove
+                        </button>
+                    </div>
+                    <div class="room-row-grid">
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label style="font-size:11px;">Select Room *</label>
+                            <select name="rooms[${index}][room_no]" class="form-control room-select" required>
+                                ${optionsHTML}
+                            </select>
+                        </div>
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label style="font-size:11px;">AC Option *</label>
+                            <select name="rooms[${index}][ac_option]" class="form-control ac-select" required>
+                                <option value="AC" selected>With AC</option>
+                                <option value="Non-AC">Without AC</option>
+                            </select>
+                        </div>
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label style="font-size:11px;">Guests *</label>
+                            <input type="number" name="rooms[${index}][person]" class="form-control person-input" min="1" value="1" required>
+                        </div>
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label style="font-size:11px;">Rate/Person *</label>
+                            <input type="number" name="rooms[${index}][price]" class="form-control price-input" value="0" min="0" required>
+                        </div>
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label style="font-size:11px;">Subtotal (BDT)</label>
+                            <input type="number" class="form-control subtotal-input" style="background:var(--slate-100); font-weight:600;" readonly value="0">
+                        </div>
+                    </div>
+                </div>
+            `;
         }
 
-        adminRoomSelect.addEventListener('change', function() {
-            const selectedOption = this.options[this.selectedIndex];
-            if(selectedOption && selectedOption.value) {
-                const defaultCapacity = parseInt(selectedOption.getAttribute('data-capacity')) || 1;
-                adminPersonInput.value = defaultCapacity;
-                updateAdminPrice();
-                calculateAdminBooking();
-            } else {
-                adminPriceInput.value = 0;
-                adminPersonInput.value = 1;
+        function attachRoomRowEvents(row) {
+            const roomSelect = row.querySelector('.room-select');
+            const acSelect = row.querySelector('.ac-select');
+            const personInput = row.querySelector('.person-input');
+            const priceInput = row.querySelector('.price-input');
+            const subtotalInput = row.querySelector('.subtotal-input');
+            const btnRemove = row.querySelector('.btnRemoveRoom');
+
+            function updateRowPrice() {
+                const opt = roomSelect.options[roomSelect.selectedIndex];
+                if (opt && opt.value) {
+                    const isAc = (acSelect.value === 'AC');
+                    const defaultPrice = isAc ? (parseInt(opt.getAttribute('data-price')) || 0) : (parseInt(opt.getAttribute('data-non-ac-price')) || 0);
+                    priceInput.value = defaultPrice;
+                }
+            }
+
+            function calcRowSubtotal() {
+                const person = parseInt(personInput.value) || 0;
+                const price = parseInt(priceInput.value) || 0;
+                subtotalInput.value = person * price;
                 calculateAdminBooking();
             }
-        });
 
-        adminAcOption.addEventListener('change', function() {
-            updateAdminPrice();
+            roomSelect.addEventListener('change', function() {
+                const opt = this.options[this.selectedIndex];
+                if (opt && opt.value) {
+                    const cap = parseInt(opt.getAttribute('data-capacity')) || 1;
+                    personInput.value = cap;
+                    updateRowPrice();
+                } else {
+                    priceInput.value = 0;
+                    personInput.value = 1;
+                }
+                calcRowSubtotal();
+            });
+
+            acSelect.addEventListener('change', function() {
+                updateRowPrice();
+                calcRowSubtotal();
+            });
+
+            personInput.addEventListener('input', calcRowSubtotal);
+            priceInput.addEventListener('input', calcRowSubtotal);
+
+            btnRemove.addEventListener('click', function() {
+                row.remove();
+                renumberRoomRows();
+                calculateAdminBooking();
+            });
+        }
+
+        function renumberRoomRows() {
+            const rows = roomsContainer.querySelectorAll('.room-selection-row');
+            rows.forEach((row, i) => {
+                const label = row.querySelector('.room-number-label');
+                if (label) label.textContent = `#${i + 1}`;
+
+                const btnRemove = row.querySelector('.btnRemoveRoom');
+                if (btnRemove) {
+                    btnRemove.style.display = (rows.length === 1) ? 'none' : 'inline-flex';
+                }
+            });
+        }
+
+        function addRoomRow() {
+            const index = roomRowCounter++;
+            const div = document.createElement('div');
+            div.innerHTML = createRoomRowHTML(index);
+            const row = div.firstElementChild;
+            roomsContainer.appendChild(row);
+            attachRoomRowEvents(row);
+            renumberRoomRows();
             calculateAdminBooking();
-        });
+        }
+
+        if (btnAddRoomRow) {
+            btnAddRoomRow.addEventListener('click', addRoomRow);
+        }
 
         function calculateAdminBooking() {
-            const price = parseInt(adminPriceInput.value) || 0;
-            const person = parseInt(adminPersonInput.value) || 0;
-            const total = price * person;
-            
-            adminTotalInput.value = total;
+            let combinedTotal = 0;
+            const subtotals = roomsContainer.querySelectorAll('.subtotal-input');
+            subtotals.forEach(inp => {
+                combinedTotal += (parseInt(inp.value) || 0);
+            });
+
+            adminTotalInput.value = combinedTotal;
 
             const advance = parseInt(adminAdvanceInput.value) || 0;
             const discount = parseInt(adminDiscountInput.value) || 0;
-            
-            let due = total - advance - discount;
-            if(due < 0) due = 0;
-            
+
+            let due = combinedTotal - advance - discount;
+            if (due < 0) due = 0;
+
             adminDueInput.value = due;
         }
 
-        adminPriceInput.addEventListener('input', calculateAdminBooking);
-        adminPersonInput.addEventListener('input', calculateAdminBooking);
         adminAdvanceInput.addEventListener('input', calculateAdminBooking);
         adminDiscountInput.addEventListener('input', calculateAdminBooking);
         
@@ -1675,8 +1950,8 @@ $stat_revenue = $stat_revenue_query ? ($stat_revenue_query->fetch_assoc()['t'] ?
         invoiceBtns.forEach(btn => {
             btn.addEventListener('click', function() {
                 const persons = parseInt(this.dataset.person) || 0;
-                const price = parseInt(this.dataset.price) || 0;
-                const total = persons * price;
+                const grandTotal = parseInt(this.dataset.total) || 0;
+                const roomText = this.dataset.rooms || (this.dataset.room ? (this.dataset.room + ' (' + (this.dataset.ac || 'AC') + ')') : 'Houseboat Room');
 
                 invoiceModal.style.display = 'flex';
                 document.body.style.overflow = 'hidden';
@@ -1686,15 +1961,18 @@ $stat_revenue = $stat_revenue_query ? ($stat_revenue_query->fetch_assoc()['t'] ?
                 document.getElementById('inv_name').innerText = this.dataset.name;
                 document.getElementById('inv_phone').innerText = this.dataset.phone;
                 document.getElementById('inv_agent').innerText = this.dataset.agent;
-                document.getElementById('inv_room').innerText = this.dataset.room + ' (' + this.dataset.ac + ')';
+                document.getElementById('inv_room').innerText = roomText;
                 document.getElementById('inv_checkin').innerText = this.dataset.checkin;
                 document.getElementById('inv_destination').innerText = this.dataset.destination;
                 
                 document.getElementById('inv_person').innerText = persons;
-                document.getElementById('inv_price').innerText = price.toLocaleString();
-                document.getElementById('inv_total').innerText = total.toLocaleString();
-                document.getElementById('inv_subtotal').innerText = total.toLocaleString();
-                document.getElementById('inv_grand').innerText = total.toLocaleString();
+                
+                const avgPrice = (persons > 0 && grandTotal > 0) ? Math.round(grandTotal / persons) : (parseInt(this.dataset.price) || 0);
+                document.getElementById('inv_price').innerText = avgPrice > 0 ? avgPrice.toLocaleString() : '0';
+                
+                document.getElementById('inv_total').innerText = grandTotal.toLocaleString();
+                document.getElementById('inv_subtotal').innerText = grandTotal.toLocaleString();
+                document.getElementById('inv_grand').innerText = grandTotal.toLocaleString();
 
                 document.getElementById('inv_advance').innerText = this.dataset.advance ? Number(this.dataset.advance).toLocaleString() : '0';
                 document.getElementById('inv_discount').innerText = this.dataset.discount ? Number(this.dataset.discount).toLocaleString() : '0';
