@@ -2,12 +2,16 @@
 session_start();
 include '../config/config.php';
 
+/* ENSURE COLUMN EXISTS */
+$mysqli->query("ALTER TABLE `trips` ADD COLUMN IF NOT EXISTS `bus_seat_plan` VARCHAR(50) DEFAULT 'standard_2x2'");
+
 if(isset($_POST['submit'])){
 
     $title = $_POST['title'];
     $trip_date = $_POST['trip_date'];
     $duration = $_POST['duration'];
     $total_seats = $_POST['total_seats'];
+    $bus_seat_plan = $_POST['bus_seat_plan'] ?? 'standard_2x2';
     $location = $_POST['location'];
     $price = $_POST['price'];
     $group_size = $_POST['group_size'];
@@ -36,6 +40,7 @@ if(isset($_POST['submit'])){
             trip_date,
             duration,
             total_seats,
+            bus_seat_plan,
             location,
             price,
             group_size,
@@ -56,6 +61,7 @@ if(isset($_POST['submit'])){
             '$trip_date',
             '$duration',
             '$total_seats',
+            '$bus_seat_plan',
             '$location',
             '$price',
             '$group_size',
@@ -350,7 +356,20 @@ button:hover{
                     <input
                     type="number"
                     name="total_seats"
-                    placeholder="20">
+                    placeholder="41"
+                    value="41"
+                    required>
+                </div>
+
+                <!-- BUS SEAT PLAN LAYOUT -->
+                <div class="input-group">
+                    <label>Bus 3D Seat Plan Layout</label>
+
+                    <select name="bus_seat_plan" required>
+                        <option value="standard_2x2">Standard 2x2 AC Bus (41 Seats)</option>
+                        <option value="executive_2x1">Executive 2x1 Business Bus (31 Seats)</option>
+                        <option value="sleeper_2x2">Sleeper / Non-AC 2x2 Bus (36 Seats)</option>
+                    </select>
                 </div>
 
                 <!-- LOCATION -->

@@ -6,6 +6,10 @@ if(!isset($_SESSION['admin'])){
 }
 include '../config/config.php';
 
+/* SCHEMA MIGRATIONS */
+$mysqli->query("ALTER TABLE `trips` ADD COLUMN IF NOT EXISTS `bus_seat_plan` VARCHAR(50) DEFAULT 'standard_2x2'");
+$mysqli->query("ALTER TABLE `trip_bookings` ADD COLUMN IF NOT EXISTS `is_female` TINYINT(1) DEFAULT 0");
+
 $success_msg = $_SESSION['booking_success'] ?? "";
 $error_msg = $_SESSION['booking_error'] ?? "";
 unset($_SESSION['booking_success'], $_SESSION['booking_error']);
@@ -18,6 +22,7 @@ if(isset($_POST['approve_submit'])){
     $payment_method = $mysqli->real_escape_string($_POST['payment_method']);
     $note = trim($mysqli->real_escape_string($_POST['note'] ?? ''));
     $seat_number = trim($mysqli->real_escape_string($_POST['seat_number'] ?? ''));
+    $is_female = intval($_POST['is_female'] ?? 0);
 
     /* GET BOOKING */
     $booking = $mysqli->query("
@@ -46,7 +51,8 @@ if(isset($_POST['approve_submit'])){
                 payment_method='$payment_method',
                 confirmed_by='$confirmed_by',
                 note='$note',
-                seat_number='$seat_number'
+                seat_number='$seat_number',
+                is_female='$is_female'
             WHERE id='$id'
         ");
 
@@ -60,7 +66,8 @@ if(isset($_POST['approve_submit'])){
         $_SESSION['booking_error'] = "Booking not found.";
     }
 
-    header("Location: trip_booking.php");
+    $trip_redirect = intval($_GET['trip_id'] ?? 0);
+    header("Location: trip_booking.php" . ($trip_redirect > 0 ? "?trip_id=$trip_redirect" : ""));
     exit;
 }
 
@@ -71,11 +78,12 @@ if(isset($_POST['create_booking_submit'])){
     $mobile = $mysqli->real_escape_string(trim($_POST['mobile']));
     $persons = intval($_POST['persons']);
     $seat_number = $mysqli->real_escape_string(trim($_POST['seat_number'] ?? ''));
+    $is_female = intval($_POST['is_female'] ?? 0);
     $advance = floatval($_POST['advance'] ?? 0);
     $discount = floatval($_POST['discount'] ?? 0);
     $payment_method = $mysqli->real_escape_string($_POST['payment_method']);
     $note = trim($mysqli->real_escape_string($_POST['note'] ?? ''));
-    $status = $mysqli->real_escape_string($_POST['status'] ?? 'Pending');
+    $status = $mysqli->real_escape_string($_POST['status'] ?? 'Approved');
 
     /* GET TRIP DETAILS */
     $trip = $mysqli->query("SELECT * FROM trips WHERE id=$trip_id")->fetch_assoc();
@@ -104,9 +112,9 @@ if(isset($_POST['create_booking_submit'])){
             /* INSERT */
             $insert = $mysqli->query("
                 INSERT INTO trip_bookings 
-                (trip_id, name, persons, mobile, status, advance, discount, due, payment_method, confirmed_by, note, seat_number)
+                (trip_id, name, persons, mobile, status, advance, discount, due, payment_method, confirmed_by, note, seat_number, is_female)
                 VALUES 
-                ($trip_id, '$name', $persons, '$mobile', '$status', $advance, $discount, $due, '$payment_method', $confirmed_by_val, '$note', '$seat_number')
+                ($trip_id, '$name', $persons, '$mobile', '$status', $advance, $discount, $due, '$payment_method', $confirmed_by_val, '$note', '$seat_number', $is_female)
             ");
 
             if ($insert) {
@@ -119,7 +127,8 @@ if(isset($_POST['create_booking_submit'])){
         $_SESSION['booking_error'] = "Invalid trip selected.";
     }
 
-    header("Location: trip_booking.php");
+    $trip_redirect = intval($_GET['trip_id'] ?? $trip_id);
+    header("Location: trip_booking.php" . ($trip_redirect > 0 ? "?trip_id=$trip_redirect" : ""));
     exit;
 }
 
@@ -273,6 +282,39 @@ $total_expenses = $mysqli->query("
 
 // Net Profit / Balance
 $net_profit = $total_booking_money - $total_expenses;
+
+/* BUILD REAL-TIME BOOKED SEATS MAP FOR ALL TRIPS */
+$trip_seat_data = [];
+$all_trips_res = $mysqli->query("SELECT id, title, total_seats, bus_seat_plan FROM trips");
+while($tr_item = $all_trips_res->fetch_assoc()) {
+    $tr_id = intval($tr_item['id']);
+    $b_query = $mysqli->query("
+        SELECT id, seat_number, is_female, status 
+        FROM trip_bookings 
+        WHERE trip_id = $tr_id AND status IN ('Approved', 'Pending') AND seat_number IS NOT NULL AND seat_number != ''
+    ");
+    $booked_map = [];
+    while($b_row = $b_query->fetch_assoc()) {
+        $seats = array_map('trim', explode(',', $b_row['seat_number']));
+        $is_fem = intval($b_row['is_female'] ?? 0);
+        $booking_id = intval($b_row['id']);
+        foreach($seats as $st) {
+            if(!empty($st)) {
+                $booked_map[$st] = [
+                    'status' => 'booked',
+                    'gender' => $is_fem ? 'female' : 'male',
+                    'booking_id' => $booking_id,
+                    'b_status' => $b_row['status']
+                ];
+            }
+        }
+    }
+    $trip_seat_data[$tr_id] = [
+        'total_seats' => intval($tr_item['total_seats'] > 0 ? $tr_item['total_seats'] : 41),
+        'layout' => !empty($tr_item['bus_seat_plan']) ? $tr_item['bus_seat_plan'] : 'standard_2x2',
+        'booked' => $booked_map
+    ];
+}
 ?>
 
 <!DOCTYPE html>
@@ -283,6 +325,185 @@ $net_profit = $total_booking_money - $total_expenses;
     <title>Trip Bookings - Bondhu Travel</title>
     
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+    
+    <style>
+        /* 3D BUS SIMULATION PLAN STYLES */
+        .bus-simulation-container {
+            background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+            border-radius: 20px;
+            border: 2px solid #e2e8f0;
+            padding: 20px 16px;
+            box-shadow: 0 10px 25px rgba(15, 23, 42, 0.05), inset 0 2px 4px rgba(255,255,255,0.8);
+            margin: 15px 0;
+            position: relative;
+            max-width: 360px;
+            margin-left: auto;
+            margin-right: auto;
+            user-select: none;
+        }
+
+        .bus-head-area {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding-bottom: 14px;
+            margin-bottom: 16px;
+            border-bottom: 2px dashed #cbd5e1;
+        }
+
+        .bus-driver-seat {
+            width: 38px;
+            height: 38px;
+            border-radius: 10px;
+            background: #f1f5f9;
+            border: 2px solid #94a3b8;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #475569;
+            font-size: 16px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+        }
+
+        .bus-entry-door {
+            font-size: 11px;
+            font-weight: 800;
+            color: #64748b;
+            background: #f8fafc;
+            padding: 4px 10px;
+            border-radius: 6px;
+            border: 1px solid #cbd5e1;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .bus-seats-grid {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .bus-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .bus-side-left, .bus-side-right {
+            display: flex;
+            gap: 6px;
+        }
+
+        .bus-aisle {
+            width: 28px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 9px;
+            color: #cbd5e1;
+            font-weight: 800;
+            letter-spacing: 0.5px;
+        }
+
+        .seat-box-3d {
+            width: 42px;
+            height: 42px;
+            border-radius: 12px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            font-size: 11px;
+            font-weight: 800;
+            cursor: pointer;
+            position: relative;
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            box-shadow: 0 3px 6px rgba(0,0,0,0.04);
+            border: 2px solid transparent;
+        }
+
+        .seat-box-3d::before {
+            content: '';
+            position: absolute;
+            top: 3px;
+            width: 55%;
+            height: 5px;
+            border-radius: 3px;
+            background: currentColor;
+            opacity: 0.25;
+        }
+
+        /* Seat States */
+        .seat-box-3d.available {
+            background: #ffffff;
+            border-color: #10b981;
+            color: #059669;
+        }
+
+        .seat-box-3d.available:hover {
+            transform: translateY(-2px) scale(1.06);
+            box-shadow: 0 6px 14px rgba(16, 185, 129, 0.25);
+            background: #ecfdf5;
+        }
+
+        .seat-box-3d.booked {
+            background: #e2e8f0;
+            border-color: #cbd5e1;
+            color: #64748b;
+            cursor: not-allowed;
+            opacity: 0.8;
+        }
+
+        .seat-box-3d.female-booked {
+            background: #fce7f3;
+            border-color: #f472b6;
+            color: #db2777;
+            cursor: not-allowed;
+        }
+
+        .seat-box-3d.selected {
+            background: linear-gradient(135deg, #2563eb, #1d4ed8);
+            border-color: #1d4ed8;
+            color: #ffffff !important;
+            transform: translateY(-2px);
+            box-shadow: 0 6px 16px rgba(37, 99, 235, 0.4);
+        }
+
+        .seat-box-3d.selected::before {
+            background: #ffffff;
+            opacity: 0.7;
+        }
+
+        .bus-legend-bar {
+            display: flex;
+            justify-content: center;
+            gap: 10px;
+            margin-top: 16px;
+            padding-top: 12px;
+            border-top: 1px solid #e2e8f0;
+            flex-wrap: wrap;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            font-size: 11px;
+            font-weight: 700;
+            color: #475569;
+        }
+
+        .legend-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 4px;
+        }
+
+        .legend-dot.available { border: 2px solid #10b981; background: #ffffff; }
+        .legend-dot.booked { background: #cbd5e1; }
+        .legend-dot.female { background: #fce7f3; border: 1px solid #f472b6; }
+        .legend-dot.selected { background: #2563eb; }
     
     <style>
         /* TOP BAR */
@@ -1152,7 +1373,7 @@ $net_profit = $total_booking_money - $total_expenses;
                                 <div class="actions">
                                     <?php if($row['status'] == 'Pending'): ?>
                                         <button type="button" class="btn-action-small btn-approve" 
-                                                onclick="openApproveModal(<?= $row['id'] ?>, <?= $totalPrice ?>)">
+                                                onclick="openApproveModal(<?= $row['id'] ?>, <?= $totalPrice ?>, <?= $row['trip_id'] ?>, '<?= htmlspecialchars($row['seat_number'] ?? '', ENT_QUOTES) ?>', <?= intval($row['is_female'] ?? 0) ?>)">
                                             Approve
                                         </button>
                                         <a href="?action=reject&id=<?= $row['id'] ?>" class="btn-action-small btn-reject" 
@@ -1346,31 +1567,45 @@ $net_profit = $total_booking_money - $total_expenses;
 
     <!-- 1. APPROVE BOOKING MODAL -->
     <div class="modal-overlay" id="approveModal">
-        <div class="modal-wrapper">
-            <h3>Confirm Approve Booking</h3>
+        <div class="modal-wrapper" style="max-width: 480px;">
+            <h3><i class="fas fa-check-circle" style="color: var(--success);"></i> Confirm Approve Booking</h3>
             <form method="POST">
                 <input type="hidden" name="booking_id" id="booking_id">
+                <input type="hidden" id="booking_trip_id">
                 <input type="hidden" id="total_price">
 
+                <!-- 3D BUS SEAT PLAN SIMULATION -->
                 <div class="form-group">
-                    <label for="advance">Advance Amount Paid</label>
+                    <label><i class="fas fa-bus" style="color: var(--primary);"></i> 3D Bus Seat Selection</label>
+                    <div id="approve_bus_container" class="bus-simulation-container"></div>
+                </div>
+
+                <div class="form-group">
+                    <label for="seat_number">Assigned Seat Number(s)</label>
+                    <input type="text" name="seat_number" id="seat_number" class="form-control" placeholder="Click available seats on 3D Plan" readonly style="font-weight: 700; color: var(--primary); background: #ffffff;">
+                </div>
+
+                <div class="form-group" style="margin-bottom: 16px;">
+                    <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; font-size: 13px; font-weight: 700; color: #db2777; background: #fce7f3; padding: 8px 12px; border-radius: 8px;">
+                        <input type="checkbox" name="is_female" id="approve_is_female" value="1" style="width: 16px; height: 16px; accent-color: #ec4899;">
+                        <span>🩷 Mark as Female Passenger Booking</span>
+                    </label>
+                </div>
+
+                <div class="form-group">
+                    <label for="advance">Advance Amount Paid (৳)</label>
                     <input type="number" name="advance" id="advance" class="form-control" min="0" step="0.01" required>
                 </div>
 
                 <div class="form-row-2col">
                     <div class="form-group">
-                        <label for="discountInput">Discount Given</label>
+                        <label for="discountInput">Discount Given (৳)</label>
                         <input type="number" name="discount" id="discountInput" class="form-control" value="0" min="0">
                     </div>
                     <div class="form-group">
-                        <label for="due">Remaining Due</label>
-                        <input type="text" name="due" id="due" class="form-control" readonly>
+                        <label for="due">Remaining Due (৳)</label>
+                        <input type="text" name="due" id="due" class="form-control" readonly style="font-weight: 700;">
                     </div>
-                </div>
-
-                <div class="form-group">
-                    <label for="seat_number">Assign Seat Number(s)</label>
-                    <input type="text" name="seat_number" id="seat_number" class="form-control" placeholder="e.g. A1, A2">
                 </div>
 
                 <div class="form-group">
@@ -1400,13 +1635,13 @@ $net_profit = $total_booking_money - $total_expenses;
 
     <!-- 2. CREATE BOOKING MODAL -->
     <div class="modal-overlay" id="createBookingModal">
-        <div class="modal-wrapper" style="max-width: 500px;">
-            <h3>Book a Trip Package</h3>
+        <div class="modal-wrapper" style="max-width: 520px;">
+            <h3><i class="fas fa-plus-circle" style="color: var(--primary);"></i> Book a Trip Package</h3>
             <form method="POST" id="createBookingForm">
                 
                 <div class="form-group">
-                    <label for="create_trip_id">Select Trip Package</label>
-                    <select name="trip_id" id="create_trip_id" class="form-control" onchange="calculateCreateTotal()" required>
+                    <label for="create_trip_id">Select Trip Package *</label>
+                    <select name="trip_id" id="create_trip_id" class="form-control" onchange="onTripSelectChange()" required>
                         <option value="">Select Package</option>
                         <?php
                         // Fetch available trips
@@ -1425,46 +1660,59 @@ $net_profit = $total_booking_money - $total_expenses;
                     </select>
                 </div>
 
+                <!-- 3D BUS SEAT PLAN SIMULATION -->
+                <div class="form-group" id="create_bus_wrapper" style="display: none;">
+                    <label><i class="fas fa-bus" style="color: var(--primary);"></i> 3D Bus Seat Selection</label>
+                    <div id="create_bus_container" class="bus-simulation-container"></div>
+                </div>
+
                 <div class="form-group">
-                    <label for="create_name">Customer Name</label>
+                    <label for="create_name">Customer Name *</label>
                     <input type="text" name="name" id="create_name" class="form-control" required>
                 </div>
 
                 <div class="form-row-2col">
                     <div class="form-group">
-                        <label for="create_mobile">Mobile Number</label>
+                        <label for="create_mobile">Mobile Number *</label>
                         <input type="text" name="mobile" id="create_mobile" class="form-control" required>
                     </div>
                     <div class="form-group">
-                        <label for="create_persons">Number of Persons</label>
+                        <label for="create_persons">Number of Persons *</label>
                         <input type="number" name="persons" id="create_persons" class="form-control" min="1" value="1" oninput="calculateCreateTotal()" required>
                     </div>
                 </div>
 
                 <div class="form-group">
-                    <label for="create_seat">Seat Number(s) (Optional)</label>
-                    <input type="text" name="seat_number" id="create_seat" class="form-control" placeholder="e.g. A3, A4">
+                    <label for="create_seat">Selected Seat Number(s)</label>
+                    <input type="text" name="seat_number" id="create_seat" class="form-control" placeholder="Click seats on 3D Plan above" readonly style="font-weight: 700; color: var(--primary); background: #ffffff;">
+                </div>
+
+                <div class="form-group" style="margin-bottom: 16px;">
+                    <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; font-size: 13px; font-weight: 700; color: #db2777; background: #fce7f3; padding: 8px 12px; border-radius: 8px;">
+                        <input type="checkbox" name="is_female" id="create_is_female" value="1" style="width: 16px; height: 16px; accent-color: #ec4899;">
+                        <span>🩷 Mark as Female Passenger Booking</span>
+                    </label>
                 </div>
 
                 <div class="form-row-2col">
                     <div class="form-group">
-                        <label for="create_advance">Advance Paid</label>
+                        <label for="create_advance">Advance Paid (৳)</label>
                         <input type="number" name="advance" id="create_advance" class="form-control" min="0" value="0" oninput="calculateCreateTotal()">
                     </div>
                     <div class="form-group">
-                        <label for="create_discount">Discount Given</label>
+                        <label for="create_discount">Discount Given (৳)</label>
                         <input type="number" name="discount" id="create_discount" class="form-control" min="0" value="0" oninput="calculateCreateTotal()">
                     </div>
                 </div>
 
                 <div class="form-row-2col">
                     <div class="form-group">
-                        <label>Total Price</label>
-                        <input type="text" id="create_total_display" class="form-control" value="৳0" readonly>
+                        <label>Total Price (৳)</label>
+                        <input type="text" id="create_total_display" class="form-control" value="৳0" readonly style="font-weight: 700; color: var(--primary);">
                     </div>
                     <div class="form-group">
-                        <label>Remaining Due</label>
-                        <input type="text" id="create_due_display" class="form-control" value="৳0" readonly>
+                        <label>Remaining Due (৳)</label>
+                        <input type="text" id="create_due_display" class="form-control" value="৳0" readonly style="font-weight: 700; color: var(--danger);">
                     </div>
                 </div>
 
@@ -1624,28 +1872,198 @@ $net_profit = $total_booking_money - $total_expenses;
                 <button type="button" class="btn-cancel-modal" onclick="closeInvoice()">Close</button>
                 <button type="button" class="btn-confirm-modal" onclick="downloadInvoice()">
                     <i class="fas fa-print"></i> Print Invoice
-                </button>
-            </div>
-
-        </div>
-    </div>
-
-    <!-- JAVASCRIPT ACTIONS -->
+            <!-- JAVASCRIPT ACTIONS & 3D BUS SIMULATION ENGINE -->
     <script>
+        // TRIP SEAT DATA INJECTED FROM BACKEND
+        const TRIP_SEAT_DATA = <?= json_encode($trip_seat_data) ?>;
+
+        /* 3D BUS SEAT SIMULATION RENDERER */
+        function renderBusSeatSimulation(containerId, tripId, targetInputId, currentBookingId = null, isCreateModal = false) {
+            const container = document.getElementById(containerId);
+            if (!container) return;
+
+            container.innerHTML = '';
+            const tripData = TRIP_SEAT_DATA[tripId] || { total_seats: 41, layout: 'standard_2x2', booked: {} };
+            const totalSeats = tripData.total_seats || 41;
+            const bookedMap = tripData.booked || {};
+
+            // Header (Driver Seat & Door)
+            const headArea = document.createElement('div');
+            headArea.className = 'bus-head-area';
+            headArea.innerHTML = `
+                <div class="bus-driver-seat" title="Driver Wheel">
+                    <i class="fas fa-dharmachakra"></i>
+                </div>
+                <div class="bus-entry-door">
+                    <i class="fas fa-door-open" style="color: var(--primary);"></i> Entry Door
+                </div>
+            `;
+            container.appendChild(headArea);
+
+            const grid = document.createElement('div');
+            grid.className = 'bus-seats-grid';
+
+            // Currently selected seats array
+            const currentInput = document.getElementById(targetInputId);
+            let selectedSeats = (currentInput?.value || '').split(',').map(s => s.trim()).filter(Boolean);
+
+            const rowsCount = Math.max(1, Math.ceil((totalSeats - 5) / 4));
+
+            function createSeatElement(seatCode) {
+                const seatBox = document.createElement('div');
+                seatBox.className = 'seat-box-3d';
+                seatBox.innerText = seatCode;
+                seatBox.setAttribute('data-seat', seatCode);
+
+                const bookInfo = bookedMap[seatCode];
+                const isBooked = bookInfo && (currentBookingId === null || parseInt(bookInfo.booking_id) !== parseInt(currentBookingId));
+
+                if (isBooked) {
+                    if (bookInfo.gender === 'female') {
+                        seatBox.classList.add('female-booked');
+                        seatBox.title = `${seatCode} - Booked by Female`;
+                    } else {
+                        seatBox.classList.add('booked');
+                        seatBox.title = `${seatCode} - Booked`;
+                    }
+                } else {
+                    if (selectedSeats.includes(seatCode)) {
+                        seatBox.classList.add('selected');
+                    } else {
+                        seatBox.classList.add('available');
+                    }
+
+                    seatBox.onclick = function() {
+                        if (selectedSeats.includes(seatCode)) {
+                            selectedSeats = selectedSeats.filter(s => s !== seatCode);
+                            seatBox.classList.remove('selected');
+                            seatBox.classList.add('available');
+                        } else {
+                            selectedSeats.push(seatCode);
+                            seatBox.classList.remove('available');
+                            seatBox.classList.add('selected');
+                        }
+
+                        // Sort seats logically (1A, 1B, 2A...)
+                        selectedSeats.sort((a, b) => {
+                            const numA = parseInt(a);
+                            const numB = parseInt(b);
+                            if (numA !== numB) return numA - numB;
+                            return a.localeCompare(b);
+                        });
+
+                        const updatedVal = selectedSeats.join(', ');
+                        if (currentInput) currentInput.value = updatedVal;
+
+                        // If in create modal, update persons count and recalculate total
+                        if (isCreateModal) {
+                            const personsInput = document.getElementById('create_persons');
+                            if (personsInput) {
+                                personsInput.value = Math.max(1, selectedSeats.length);
+                                calculateCreateTotal();
+                            }
+                        }
+                    };
+                }
+
+                return seatBox;
+            }
+
+            // Render Rows 1 to N (2x2)
+            for (let r = 1; r <= rowsCount; r++) {
+                const rowDiv = document.createElement('div');
+                rowDiv.className = 'bus-row';
+
+                const sideLeft = document.createElement('div');
+                sideLeft.className = 'bus-side-left';
+                ['A', 'B'].forEach(col => {
+                    sideLeft.appendChild(createSeatElement(`${r}${col}`));
+                });
+
+                const aisle = document.createElement('div');
+                aisle.className = 'bus-aisle';
+                aisle.innerText = 'AISLE';
+
+                const sideRight = document.createElement('div');
+                sideRight.className = 'bus-side-right';
+                ['D', 'E'].forEach(col => {
+                    sideRight.appendChild(createSeatElement(`${r}${col}`));
+                });
+
+                rowDiv.appendChild(sideLeft);
+                rowDiv.appendChild(aisle);
+                rowDiv.appendChild(sideRight);
+                grid.appendChild(rowDiv);
+            }
+
+            // Render Back Row (e.g. Row 11: A, B, C, D, E)
+            const backRowIndex = rowsCount + 1;
+            const backRowDiv = document.createElement('div');
+            backRowDiv.className = 'bus-row';
+
+            const backContainer = document.createElement('div');
+            backContainer.style.display = 'flex';
+            backContainer.style.gap = '6px';
+            backContainer.style.width = '100%';
+            backContainer.style.justifyContent = 'space-between';
+
+            ['A', 'B', 'C', 'D', 'E'].forEach(col => {
+                backContainer.appendChild(createSeatElement(`${backRowIndex}${col}`));
+            });
+
+            backRowDiv.appendChild(backContainer);
+            grid.appendChild(backRowDiv);
+            container.appendChild(grid);
+
+            // Legend Footer
+            const legend = document.createElement('div');
+            legend.className = 'bus-legend-bar';
+            legend.innerHTML = `
+                <div class="legend-item"><div class="legend-dot available"></div> Available</div>
+                <div class="legend-item"><div class="legend-dot booked"></div> Booked</div>
+                <div class="legend-item"><div class="legend-dot female"></div> Booked by Female</div>
+                <div class="legend-item"><div class="legend-dot selected"></div> Selected</div>
+            `;
+            container.appendChild(legend);
+        }
+
         /* MODAL OPEN/CLOSE CONTROLS */
-        function openApproveModal(id, total) {
+        function openApproveModal(id, total, tripId, seatNumber = '', isFemale = 0) {
             document.getElementById('approveModal').style.display = 'flex';
             document.getElementById('booking_id').value = id;
+            document.getElementById('booking_trip_id').value = tripId;
             document.getElementById('total_price').value = total;
             document.getElementById('advance').value = '';
             document.getElementById('discountInput').value = '0';
             document.getElementById('due').value = total;
-            document.getElementById('seat_number').value = '';
+            document.getElementById('seat_number').value = seatNumber;
+            document.getElementById('approve_is_female').checked = (parseInt(isFemale) === 1);
+
+            // Render 3D Bus Seats
+            renderBusSeatSimulation('approve_bus_container', tripId, 'seat_number', id, false);
         }
 
         function openCreateBookingModal() {
             document.getElementById('createBookingModal').style.display = 'flex';
             document.getElementById('createBookingForm').reset();
+            document.getElementById('create_bus_wrapper').style.display = 'none';
+            document.getElementById('create_bus_container').innerHTML = '';
+            calculateCreateTotal();
+        }
+
+        function onTripSelectChange() {
+            const select = document.getElementById('create_trip_id');
+            const tripId = select.value;
+            const busWrapper = document.getElementById('create_bus_wrapper');
+
+            if (tripId && tripId !== '0') {
+                busWrapper.style.display = 'block';
+                document.getElementById('create_seat').value = '';
+                renderBusSeatSimulation('create_bus_container', tripId, 'create_seat', null, true);
+            } else {
+                busWrapper.style.display = 'none';
+                document.getElementById('create_bus_container').innerHTML = '';
+            }
             calculateCreateTotal();
         }
 
@@ -1774,6 +2192,5 @@ $net_profit = $total_booking_money - $total_expenses;
             });
         });
     </script>
-
 </body>
 </html>
