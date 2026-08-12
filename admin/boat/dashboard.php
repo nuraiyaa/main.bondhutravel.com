@@ -31,24 +31,32 @@ if(isset($_POST['add_admin'])){
 }
 
 $custom_date = $_GET['custom_date'] ?? '';
-$range = $_GET['range'] ?? 'today';
+$is_range    = isset($_GET['is_range']) && ($_GET['is_range'] == '1' || $_GET['is_range'] == 'true');
+$start_date  = $_GET['start_date'] ?? '';
+$end_date    = $_GET['end_date'] ?? '';
+$range       = $_GET['range'] ?? 'today';
 
-if ($custom_date) {
+if ($is_range && !empty($start_date) && !empty($end_date)) {
+    $range = 'range';
+    $s_date = $conn->real_escape_string($start_date);
+    $e_date = $conn->real_escape_string($end_date);
+    $dateFilter = "(DATE(created_at) BETWEEN '$s_date' AND '$e_date' OR DATE(checkin) BETWEEN '$s_date' AND '$e_date')";
+} elseif (!empty($custom_date)) {
     $range = 'custom';
     $escaped_date = $conn->real_escape_string($custom_date);
-    $dateFilter = "DATE(created_at)='$escaped_date'";
+    $dateFilter = "(DATE(created_at)='$escaped_date' OR DATE(checkin)='$escaped_date')";
 } else {
     switch($range){
         case 'week':
-            $dateFilter = "YEARWEEK(created_at,1)=YEARWEEK(CURDATE(),1)";
+            $dateFilter = "(YEARWEEK(created_at,1)=YEARWEEK(CURDATE(),1) OR YEARWEEK(checkin,1)=YEARWEEK(CURDATE(),1))";
             break;
 
         case 'month':
-            $dateFilter = "MONTH(created_at)=MONTH(CURDATE()) AND YEAR(created_at)=YEAR(CURDATE())";
+            $dateFilter = "((MONTH(created_at)=MONTH(CURDATE()) AND YEAR(created_at)=YEAR(CURDATE())) OR (MONTH(checkin)=MONTH(CURDATE()) AND YEAR(checkin)=YEAR(CURDATE())))";
             break;
 
         case 'year':
-            $dateFilter = "YEAR(created_at)=YEAR(CURDATE())";
+            $dateFilter = "(YEAR(created_at)=YEAR(CURDATE()) OR YEAR(checkin)=YEAR(CURDATE()))";
             break;
 
         case 'all':
@@ -56,16 +64,22 @@ if ($custom_date) {
             break;
 
         default:
-            $dateFilter = "DATE(created_at)=CURDATE()";
+            $range = 'today';
+            $dateFilter = "(DATE(created_at)=CURDATE() OR DATE(checkin)=CURDATE())";
     }
 }
 
-$total = $conn->query("SELECT COUNT(*) as t FROM boat_bookings WHERE $dateFilter")->fetch_assoc()['t'];
-$confirmed = $conn->query("SELECT COUNT(*) as t FROM boat_bookings WHERE status='Confirmed' AND $dateFilter")->fetch_assoc()['t'];
-$pending = $conn->query("SELECT COUNT(*) as t FROM boat_bookings WHERE status='Pending' AND $dateFilter")->fetch_assoc()['t'];
-$cancelled = $conn->query("SELECT COUNT(*) as t FROM boat_bookings WHERE status='Cancelled' AND $dateFilter")->fetch_assoc()['t'];
+// Queries with DISTINCT booking group tracking for multi-room orders
+$total = $conn->query("SELECT COUNT(DISTINCT COALESCE(NULLIF(booking_group_id, ''), CAST(id AS CHAR))) as t FROM boat_bookings WHERE $dateFilter")->fetch_assoc()['t'] ?? 0;
+$confirmed = $conn->query("SELECT COUNT(DISTINCT COALESCE(NULLIF(booking_group_id, ''), CAST(id AS CHAR))) as t FROM boat_bookings WHERE status='Confirmed' AND $dateFilter")->fetch_assoc()['t'] ?? 0;
+$pending = $conn->query("SELECT COUNT(DISTINCT COALESCE(NULLIF(booking_group_id, ''), CAST(id AS CHAR))) as t FROM boat_bookings WHERE status='Pending' AND $dateFilter")->fetch_assoc()['t'] ?? 0;
+$cancelled = $conn->query("SELECT COUNT(DISTINCT COALESCE(NULLIF(booking_group_id, ''), CAST(id AS CHAR))) as t FROM boat_bookings WHERE status='Cancelled' AND $dateFilter")->fetch_assoc()['t'] ?? 0;
 $earnings = $conn->query("SELECT SUM(total) as t FROM boat_bookings WHERE status='Confirmed' AND $dateFilter")->fetch_assoc()['t'] ?? 0;
-$customers = $conn->query("SELECT COUNT(DISTINCT phone) as t FROM boat_bookings WHERE $dateFilter")->fetch_assoc()['t'];
+$customers = $conn->query("SELECT COUNT(DISTINCT phone) as t FROM boat_bookings WHERE $dateFilter")->fetch_assoc()['t'] ?? 0;
+
+// New Stat Cards: Advance Paid & Due Remaining
+$advance_paid = $conn->query("SELECT SUM(advance) as t FROM boat_bookings WHERE status != 'Cancelled' AND $dateFilter")->fetch_assoc()['t'] ?? 0;
+$due_remaining = $conn->query("SELECT SUM(due) as t FROM boat_bookings WHERE status != 'Cancelled' AND $dateFilter")->fetch_assoc()['t'] ?? 0;
 
 // ===== CHART DATA =====
 $chartData = [];
@@ -243,6 +257,8 @@ while($row = $res->fetch_assoc()){
         .stat-card.cancelled-bookings:hover::after { background: var(--danger); }
         .stat-card.customers-stat:hover::after { background: var(--info); }
         .stat-card.earnings-stat:hover::after { background: var(--success); }
+        .stat-card.advance-stat:hover::after { background: #059669; }
+        .stat-card.due-stat:hover::after { background: #dc2626; }
 
         .stat-icon {
             width: 48px;
@@ -260,6 +276,94 @@ while($row = $res->fetch_assoc()){
         .stat-icon.yellow { background: var(--warning-light); color: var(--warning); }
         .stat-icon.red { background: var(--danger-light); color: var(--danger); }
         .stat-icon.cyan { background: var(--info-light); color: var(--info); }
+        .stat-icon.emerald { background: rgba(5, 150, 105, 0.12); color: #059669; }
+        .stat-icon.amber { background: rgba(220, 38, 38, 0.12); color: #dc2626; }
+
+        /* Date Filter Box & Controls */
+        .date-filter-box {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            background: #ffffff;
+            padding: 6px 14px;
+            border-radius: var(--radius-md);
+            border: 1px solid var(--slate-200);
+            box-shadow: var(--shadow-sm);
+            flex-wrap: wrap;
+        }
+
+        .range-toggle-label {
+            font-size: 12.5px;
+            font-weight: 700;
+            color: var(--slate-700);
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            user-select: none;
+            background: var(--slate-100);
+            padding: 4px 10px;
+            border-radius: 6px;
+            transition: background 0.2s;
+        }
+
+        .range-toggle-label:hover {
+            background: var(--slate-200);
+        }
+
+        .range-toggle-label input[type="checkbox"] {
+            width: 14px;
+            height: 14px;
+            accent-color: var(--primary);
+            cursor: pointer;
+        }
+
+        .date-input-field {
+            border: 1px solid var(--slate-200);
+            border-radius: 6px;
+            padding: 4px 8px;
+            font-family: inherit;
+            font-size: 13px;
+            color: var(--slate-800);
+            outline: none;
+            font-weight: 600;
+            background: var(--slate-50);
+        }
+
+        .date-input-field:focus {
+            border-color: var(--primary);
+            background: #ffffff;
+        }
+
+        .btn-apply-range {
+            background: var(--primary);
+            color: #ffffff;
+            border: none;
+            padding: 5px 12px;
+            border-radius: 6px;
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            transition: all 0.2s;
+        }
+
+        .btn-apply-range:hover {
+            background: var(--primary-hover);
+        }
+
+        .clear-filter-link {
+            color: var(--danger);
+            text-decoration: none;
+            font-size: 13px;
+            font-weight: 700;
+            padding: 2px 6px;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+        }
 
         .stat-details h4 {
             margin: 0 0 8px 0;
@@ -485,12 +589,30 @@ while($row = $res->fetch_assoc()){
             </div>
             
             <div style="display: flex; gap: 15px; align-items: center; flex-wrap: wrap;">
-                <!-- Date Picker Form -->
-                <form method="GET" style="display: flex; gap: 8px; align-items: center; margin: 0; background: #ffffff; padding: 6px 12px; border-radius: var(--radius-md); border: 1px solid var(--slate-200); box-shadow: var(--shadow-sm);">
-                    <label style="font-size: 13px; font-weight: 700; color: var(--slate-600); display: flex; align-items: center; gap: 6px; margin: 0;"><i class="fas fa-calendar-alt" style="color: var(--primary);"></i> Select Date:</label>
-                    <input type="date" name="custom_date" value="<?php echo htmlspecialchars($custom_date); ?>" onchange="this.form.submit()" style="border: none; font-family: inherit; font-size: 13px; color: var(--slate-800); outline: none; cursor: pointer; font-weight: 600;">
-                    <?php if($custom_date){ ?>
-                        <a href="dashboard.php" style="color: var(--danger); text-decoration: none; font-size: 14px; font-weight: 700; padding: 0 4px; display: inline-flex; align-items: center;" title="Clear Date Filter"><i class="fas fa-times-circle"></i></a>
+                <!-- Date Picker / Range Filter Form -->
+                <form method="GET" action="dashboard.php" id="dashboardFilterForm" class="date-filter-box">
+                    <label class="range-toggle-label">
+                        <input type="checkbox" id="is_range_checkbox" name="is_range" value="1" <?php echo $is_range ? 'checked' : ''; ?> onchange="toggleDateFilterMode()">
+                        <span><i class="fas fa-calendar-week" style="color: var(--primary);"></i> Date Range</span>
+                    </label>
+
+                    <!-- Single Date Input Container -->
+                    <div id="single_date_wrapper" style="display: <?php echo $is_range ? 'none' : 'flex'; ?>; align-items: center; gap: 6px;">
+                        <label style="font-size: 13px; font-weight: 700; color: var(--slate-600); margin: 0;">Select Date:</label>
+                        <input type="date" name="custom_date" value="<?php echo htmlspecialchars($custom_date); ?>" onchange="this.form.submit()" class="date-input-field">
+                    </div>
+
+                    <!-- Date Range Inputs Container -->
+                    <div id="range_date_wrapper" style="display: <?php echo $is_range ? 'flex' : 'none'; ?>; align-items: center; gap: 6px; flex-wrap: wrap;">
+                        <span style="font-size: 12px; font-weight: 700; color: var(--slate-600);">Start:</span>
+                        <input type="date" name="start_date" id="start_date_input" value="<?php echo htmlspecialchars($start_date); ?>" class="date-input-field">
+                        <span style="font-size: 12px; font-weight: 700; color: var(--slate-600);">End:</span>
+                        <input type="date" name="end_date" id="end_date_input" value="<?php echo htmlspecialchars($end_date); ?>" class="date-input-field">
+                        <button type="submit" class="btn-apply-range"><i class="fas fa-filter"></i> Apply</button>
+                    </div>
+
+                    <?php if(!empty($custom_date) || ($is_range && !empty($start_date) && !empty($end_date))){ ?>
+                        <a href="dashboard.php" class="clear-filter-link" title="Reset Filter"><i class="fas fa-times-circle"></i> Clear</a>
                     <?php } ?>
                 </form>
 
@@ -566,6 +688,24 @@ while($row = $res->fetch_assoc()){
                 </div>
                 <div class="stat-icon green">
                     <i class="fas fa-money-bill-wave"></i>
+                </div>
+            </div>
+            <div class="stat-card advance-stat">
+                <div class="stat-details">
+                    <h4>Advance Paid</h4>
+                    <h3>৳<?php echo number_format($advance_paid); ?></h3>
+                </div>
+                <div class="stat-icon emerald">
+                    <i class="fas fa-wallet"></i>
+                </div>
+            </div>
+            <div class="stat-card due-stat">
+                <div class="stat-details">
+                    <h4>Due Remaining</h4>
+                    <h3>৳<?php echo number_format($due_remaining); ?></h3>
+                </div>
+                <div class="stat-icon amber">
+                    <i class="fas fa-clock-rotate-left"></i>
                 </div>
             </div>
         </div>
@@ -796,6 +936,26 @@ while($row = $res->fetch_assoc()){
                 }
             }
         });
+
+        function toggleDateFilterMode() {
+            const isRangeChecked = document.getElementById('is_range_checkbox').checked;
+            const singleWrapper = document.getElementById('single_date_wrapper');
+            const rangeWrapper = document.getElementById('range_date_wrapper');
+
+            if (isRangeChecked) {
+                singleWrapper.style.display = 'none';
+                rangeWrapper.style.display = 'flex';
+                const singleInput = singleWrapper.querySelector('input[type="date"]');
+                if (singleInput) singleInput.value = '';
+            } else {
+                singleWrapper.style.display = 'flex';
+                rangeWrapper.style.display = 'none';
+                const startInp = document.getElementById('start_date_input');
+                const endInp = document.getElementById('end_date_input');
+                if (startInp) startInp.value = '';
+                if (endInp) endInp.value = '';
+            }
+        }
     </script>
 </body>
 </html>
