@@ -605,10 +605,9 @@ while($row = $res->fetch_assoc()){
                     <!-- Date Range Inputs Container -->
                     <div id="range_date_wrapper" style="display: <?php echo $is_range ? 'flex' : 'none'; ?>; align-items: center; gap: 6px; flex-wrap: wrap;">
                         <span style="font-size: 12px; font-weight: 700; color: var(--slate-600);">Start:</span>
-                        <input type="date" name="start_date" id="start_date_input" value="<?php echo htmlspecialchars($start_date); ?>" class="date-input-field">
+                        <input type="date" name="start_date" id="start_date_input" value="<?php echo htmlspecialchars($start_date); ?>" class="date-input-field" onchange="onStartDateChange()">
                         <span style="font-size: 12px; font-weight: 700; color: var(--slate-600);">End:</span>
-                        <input type="date" name="end_date" id="end_date_input" value="<?php echo htmlspecialchars($end_date); ?>" class="date-input-field">
-                        <button type="submit" class="btn-apply-range"><i class="fas fa-filter"></i> Apply</button>
+                        <input type="date" name="end_date" id="end_date_input" value="<?php echo htmlspecialchars($end_date); ?>" class="date-input-field" onchange="onEndDateChange()">
                     </div>
 
                     <?php if(!empty($custom_date) || ($is_range && !empty($start_date) && !empty($end_date))){ ?>
@@ -955,6 +954,42 @@ while($row = $res->fetch_assoc()){
                 if (startInp) startInp.value = '';
                 if (endInp) endInp.value = '';
             }
+        }
+
+        function onStartDateChange() {
+            const startVal = document.getElementById('start_date_input').value;
+            const endVal = document.getElementById('end_date_input').value;
+
+            if (startVal && endVal) {
+                if (startVal > endVal) {
+                    alert('Start Date cannot be after End Date. Please select a valid range.');
+                    document.getElementById('end_date_input').value = '';
+                    return;
+                }
+                document.getElementById('dashboardFilterForm').submit();
+            } else if (startVal && !endVal) {
+                document.getElementById('end_date_input').focus();
+            }
+        }
+
+        function onEndDateChange() {
+            const startVal = document.getElementById('start_date_input').value;
+            const endVal = document.getElementById('end_date_input').value;
+
+            if (!startVal) {
+                alert('Please select a Start Date first!');
+                document.getElementById('end_date_input').value = '';
+                document.getElementById('start_date_input').focus();
+                return;
+            }
+
+            if (startVal > endVal) {
+                alert('Start Date cannot be after End Date. Please select a valid range.');
+                document.getElementById('end_date_input').value = '';
+                return;
+            }
+
+            document.getElementById('dashboardFilterForm').submit();
         }
     </script>
 </body>
