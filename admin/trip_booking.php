@@ -1969,7 +1969,9 @@ while($tr_item = $all_trips_res->fetch_assoc()) {
                 return seatBox;
             }
 
-            // Render Rows 1 to N (2x2)
+            // Render Rows 1 to N (2x2 or 2x1 for Business)
+            const rightSideCols = (tripData.layout === 'business' || tripData.layout === 'executive_2x1') ? ['D'] : ['D', 'E'];
+
             for (let r = 1; r <= rowsCount; r++) {
                 const rowDiv = document.createElement('div');
                 rowDiv.className = 'bus-row';
@@ -1986,7 +1988,7 @@ while($tr_item = $all_trips_res->fetch_assoc()) {
 
                 const sideRight = document.createElement('div');
                 sideRight.className = 'bus-side-right';
-                ['D', 'E'].forEach(col => {
+                rightSideCols.forEach(col => {
                     sideRight.appendChild(createSeatElement(`${r}${col}`));
                 });
 

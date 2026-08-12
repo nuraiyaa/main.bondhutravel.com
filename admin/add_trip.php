@@ -361,14 +361,17 @@ button:hover{
                     required>
                 </div>
 
-                <!-- BUS SEAT PLAN LAYOUT -->
+                <!-- BUS TYPE / SEAT PLAN -->
                 <div class="input-group">
-                    <label>Bus 3D Seat Plan Layout</label>
+                    <label>Bus Type / 3D Seat Layout</label>
 
                     <select name="bus_seat_plan" required>
-                        <option value="standard_2x2">Standard 2x2 AC Bus (41 Seats)</option>
-                        <option value="executive_2x1">Executive 2x1 Business Bus (31 Seats)</option>
-                        <option value="sleeper_2x2">Sleeper / Non-AC 2x2 Bus (36 Seats)</option>
+                        <option value="economy">Economy</option>
+                        <option value="business">Business</option>
+                        <option value="sleeper">Sleeper</option>
+                        <option value="ac">AC</option>
+                        <option value="non_ac">Non-AC</option>
+                        <option value="others">Others</option>
                     </select>
                 </div>
 

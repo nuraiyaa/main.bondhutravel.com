@@ -425,14 +425,17 @@ textarea{
                     value="<?= $trip['total_seats'] ?>">
                 </div>
 
-                <!-- BUS SEAT PLAN LAYOUT -->
+                <!-- BUS TYPE / SEAT PLAN -->
                 <div class="input-group">
-                    <label>Bus 3D Seat Plan Layout</label>
+                    <label>Bus Type / 3D Seat Layout</label>
 
                     <select name="bus_seat_plan" required>
-                        <option value="standard_2x2" <?= ($trip['bus_seat_plan'] ?? '') == 'standard_2x2' ? 'selected' : '' ?>>Standard 2x2 AC Bus (41 Seats)</option>
-                        <option value="executive_2x1" <?= ($trip['bus_seat_plan'] ?? '') == 'executive_2x1' ? 'selected' : '' ?>>Executive 2x1 Business Bus (31 Seats)</option>
-                        <option value="sleeper_2x2" <?= ($trip['bus_seat_plan'] ?? '') == 'sleeper_2x2' ? 'selected' : '' ?>>Sleeper / Non-AC 2x2 Bus (36 Seats)</option>
+                        <option value="economy" <?= ($trip['bus_seat_plan'] ?? '') == 'economy' || ($trip['bus_seat_plan'] ?? '') == 'standard_2x2' ? 'selected' : '' ?>>Economy</option>
+                        <option value="business" <?= ($trip['bus_seat_plan'] ?? '') == 'business' || ($trip['bus_seat_plan'] ?? '') == 'executive_2x1' ? 'selected' : '' ?>>Business</option>
+                        <option value="sleeper" <?= ($trip['bus_seat_plan'] ?? '') == 'sleeper' || ($trip['bus_seat_plan'] ?? '') == 'sleeper_2x2' ? 'selected' : '' ?>>Sleeper</option>
+                        <option value="ac" <?= ($trip['bus_seat_plan'] ?? '') == 'ac' ? 'selected' : '' ?>>AC</option>
+                        <option value="non_ac" <?= ($trip['bus_seat_plan'] ?? '') == 'non_ac' ? 'selected' : '' ?>>Non-AC</option>
+                        <option value="others" <?= ($trip['bus_seat_plan'] ?? '') == 'others' ? 'selected' : '' ?>>Others</option>
                     </select>
                 </div>
 
