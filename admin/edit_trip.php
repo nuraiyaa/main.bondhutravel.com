@@ -417,11 +417,12 @@ textarea{
 
                 <!-- SEATS -->
                 <div class="input-group">
-                    <label>Total Seats</label>
+                    <label>Total Seats (Customizable)</label>
 
                     <input
                     type="number"
                     name="total_seats"
+                    id="total_seats_input"
                     value="<?= $trip['total_seats'] ?>">
                 </div>
 
@@ -429,13 +430,13 @@ textarea{
                 <div class="input-group">
                     <label>Bus Type / 3D Seat Layout</label>
 
-                    <select name="bus_seat_plan" required>
-                        <option value="economy" <?= ($trip['bus_seat_plan'] ?? '') == 'economy' || ($trip['bus_seat_plan'] ?? '') == 'standard_2x2' ? 'selected' : '' ?>>Economy</option>
-                        <option value="business" <?= ($trip['bus_seat_plan'] ?? '') == 'business' || ($trip['bus_seat_plan'] ?? '') == 'executive_2x1' ? 'selected' : '' ?>>Business</option>
-                        <option value="sleeper" <?= ($trip['bus_seat_plan'] ?? '') == 'sleeper' || ($trip['bus_seat_plan'] ?? '') == 'sleeper_2x2' ? 'selected' : '' ?>>Sleeper</option>
-                        <option value="ac" <?= ($trip['bus_seat_plan'] ?? '') == 'ac' ? 'selected' : '' ?>>AC</option>
-                        <option value="non_ac" <?= ($trip['bus_seat_plan'] ?? '') == 'non_ac' ? 'selected' : '' ?>>Non-AC</option>
-                        <option value="others" <?= ($trip['bus_seat_plan'] ?? '') == 'others' ? 'selected' : '' ?>>Others</option>
+                    <select name="bus_seat_plan" id="bus_seat_plan" onchange="updateTotalSeatsFromBusType()" required>
+                        <option value="economy" data-seats="41" <?= ($trip['bus_seat_plan'] ?? '') == 'economy' || ($trip['bus_seat_plan'] ?? '') == 'standard_2x2' ? 'selected' : '' ?>>Economy (41 Seats)</option>
+                        <option value="business" data-seats="31" <?= ($trip['bus_seat_plan'] ?? '') == 'business' || ($trip['bus_seat_plan'] ?? '') == 'executive_2x1' ? 'selected' : '' ?>>Business (31 Seats)</option>
+                        <option value="sleeper" data-seats="36" <?= ($trip['bus_seat_plan'] ?? '') == 'sleeper' || ($trip['bus_seat_plan'] ?? '') == 'sleeper_2x2' ? 'selected' : '' ?>>Sleeper (36 Seats)</option>
+                        <option value="ac" data-seats="41" <?= ($trip['bus_seat_plan'] ?? '') == 'ac' ? 'selected' : '' ?>>AC (41 Seats)</option>
+                        <option value="non_ac" data-seats="41" <?= ($trip['bus_seat_plan'] ?? '') == 'non_ac' ? 'selected' : '' ?>>Non-AC (41 Seats)</option>
+                        <option value="others" data-seats="" <?= ($trip['bus_seat_plan'] ?? '') == 'others' ? 'selected' : '' ?>>Others (Custom Layout)</option>
                     </select>
                 </div>
 
@@ -589,5 +590,19 @@ textarea{
 
 </div>
 
+    <script>
+        function updateTotalSeatsFromBusType() {
+            const select = document.getElementById('bus_seat_plan');
+            const selectedOption = select.options[select.selectedIndex];
+            const defaultSeats = selectedOption.getAttribute('data-seats');
+            const totalSeatsInput = document.getElementById('total_seats_input');
+            
+            if (defaultSeats && totalSeatsInput) {
+                totalSeatsInput.value = defaultSeats;
+            } else if (selectedOption.value === 'others' && totalSeatsInput) {
+                totalSeatsInput.focus();
+            }
+        }
+    </script>
 </body>
 </html>

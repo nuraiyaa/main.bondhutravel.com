@@ -351,12 +351,13 @@ button:hover{
 
                 <!-- SEATS -->
                 <div class="input-group">
-                    <label>Total Seats</label>
+                    <label>Total Seats (Customizable)</label>
 
                     <input
                     type="number"
                     name="total_seats"
-                    placeholder="41"
+                    id="total_seats_input"
+                    placeholder="e.g. 41"
                     value="41"
                     required>
                 </div>
@@ -365,13 +366,13 @@ button:hover{
                 <div class="input-group">
                     <label>Bus Type / 3D Seat Layout</label>
 
-                    <select name="bus_seat_plan" required>
-                        <option value="economy">Economy</option>
-                        <option value="business">Business</option>
-                        <option value="sleeper">Sleeper</option>
-                        <option value="ac">AC</option>
-                        <option value="non_ac">Non-AC</option>
-                        <option value="others">Others</option>
+                    <select name="bus_seat_plan" id="bus_seat_plan" onchange="updateTotalSeatsFromBusType()" required>
+                        <option value="economy" data-seats="41">Economy (41 Seats)</option>
+                        <option value="business" data-seats="31">Business (31 Seats)</option>
+                        <option value="sleeper" data-seats="36">Sleeper (36 Seats)</option>
+                        <option value="ac" data-seats="41">AC (41 Seats)</option>
+                        <option value="non_ac" data-seats="41">Non-AC (41 Seats)</option>
+                        <option value="others" data-seats="">Others (Custom Layout)</option>
                     </select>
                 </div>
 
@@ -519,5 +520,19 @@ button:hover{
 
 </div>
 
+    <script>
+        function updateTotalSeatsFromBusType() {
+            const select = document.getElementById('bus_seat_plan');
+            const selectedOption = select.options[select.selectedIndex];
+            const defaultSeats = selectedOption.getAttribute('data-seats');
+            const totalSeatsInput = document.getElementById('total_seats_input');
+            
+            if (defaultSeats && totalSeatsInput) {
+                totalSeatsInput.value = defaultSeats;
+            } else if (selectedOption.value === 'others' && totalSeatsInput) {
+                totalSeatsInput.focus();
+            }
+        }
+    </script>
 </body>
 </html>
