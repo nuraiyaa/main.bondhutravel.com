@@ -152,52 +152,127 @@ if(isset($_POST['refund_submit'])){
     exit;
 }
 
-/* REJECT GET ACTION */
-if(isset($_GET['action'])){
-    $id = intval($_GET['id']);
-    $action = $_GET['action'];
+/* ENSURE TRIP_EXPENSES TABLE EXISTS */
+$mysqli->query("
+    CREATE TABLE IF NOT EXISTS `trip_expenses` (
+      `id` INT AUTO_INCREMENT PRIMARY KEY,
+      `trip_id` INT DEFAULT 0,
+      `sector` VARCHAR(255) NOT NULL,
+      `cost` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+      `created_by` VARCHAR(150) NOT NULL,
+      `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+");
 
-    if($action == 'reject'){
-        $mysqli->query("
-            UPDATE trip_bookings
-            SET status='Rejected'
-            WHERE id=$id
+/* CREATE TRIP EXPENSE HANDLER */
+if (isset($_POST['create_expense_submit'])) {
+    $expense_trip_id = intval($_POST['expense_trip_id'] ?? 0);
+    $sector = $mysqli->real_escape_string(trim($_POST['sector'] ?? ''));
+    $cost = floatval($_POST['cost'] ?? 0);
+    $created_by = ucfirst(explode('@', $_SESSION['admin'] ?? 'Staff')[0]);
+
+    if (!empty($sector) && $cost > 0) {
+        $ins = $mysqli->query("
+            INSERT INTO trip_expenses (trip_id, sector, cost, created_by)
+            VALUES ($expense_trip_id, '$sector', $cost, '$created_by')
         ");
-        $_SESSION['booking_success'] = "Booking #" . $id . " marked as Rejected.";
+        if ($ins) {
+            $_SESSION['booking_success'] = "Expense of ৳" . number_format($cost) . " for '$sector' added successfully!";
+        } else {
+            $_SESSION['booking_error'] = "Failed to add expense: " . $mysqli->error;
+        }
+    } else {
+        $_SESSION['booking_error'] = "Please provide valid expense sector and cost amount.";
     }
 
-    header("Location: trip_booking.php");
+    $trip_redirect = intval($_GET['trip_id'] ?? $expense_trip_id);
+    header("Location: trip_booking.php" . ($trip_redirect > 0 ? "?trip_id=$trip_redirect" : ""));
+    exit;
+}
+
+/* DELETE TRIP EXPENSE HANDLER */
+if (isset($_GET['action']) && $_GET['action'] == 'delete_expense') {
+    $exp_id = intval($_GET['expense_id'] ?? 0);
+    if ($exp_id > 0) {
+        $mysqli->query("DELETE FROM trip_expenses WHERE id=$exp_id");
+        $_SESSION['booking_success'] = "Expense record deleted successfully.";
+    }
+    $trip_redirect = intval($_GET['trip_id'] ?? 0);
+    header("Location: trip_booking.php" . ($trip_redirect > 0 ? "?trip_id=$trip_redirect" : ""));
+    exit;
+}
+
+/* REJECT GET ACTION */
+if(isset($_GET['action']) && $_GET['action'] == 'reject'){
+    $id = intval($_GET['id']);
+    $mysqli->query("
+        UPDATE trip_bookings
+        SET status='Rejected'
+        WHERE id=$id
+    ");
+    $_SESSION['booking_success'] = "Booking #" . $id . " marked as Rejected.";
+    $trip_redirect = intval($_GET['trip_id'] ?? 0);
+    header("Location: trip_booking.php" . ($trip_redirect > 0 ? "?trip_id=$trip_redirect" : ""));
     exit;
 }
 
 /* FILTER */
 $trip_filter = intval($_GET['trip_id'] ?? 0);
 
-/* QUERY */
-if($trip_filter > 0){
-    $query = "
-        SELECT tb.*, t.title, t.price
-        FROM trip_bookings tb
-        LEFT JOIN trips t ON tb.trip_id = t.id
-        WHERE tb.trip_id = $trip_filter
-        ORDER BY tb.id DESC
-    ";
-} else {
-    $query = "
-        SELECT tb.*, t.title, t.price
-        FROM trip_bookings tb
-        LEFT JOIN trips t ON tb.trip_id = t.id
-        ORDER BY tb.id DESC
-    ";
-}
+/* TRIP FILTER SQL CLAUSES */
+$booking_where = ($trip_filter > 0) ? "WHERE tb.trip_id = $trip_filter" : "";
+$stat_where = ($trip_filter > 0) ? "WHERE trip_id = $trip_filter" : "";
+$expense_where = ($trip_filter > 0) ? "WHERE trip_id = $trip_filter" : "";
+
+/* BOOKING LIST QUERY */
+$query = "
+    SELECT tb.*, t.title, t.price
+    FROM trip_bookings tb
+    LEFT JOIN trips t ON tb.trip_id = t.id
+    $booking_where
+    ORDER BY tb.id DESC
+";
 $result = $mysqli->query($query);
 
-/* STATS */
-$total = $mysqli->query("SELECT COUNT(*) as total FROM trip_bookings")->fetch_assoc()['total'];
-$pending = $mysqli->query("SELECT COUNT(*) as total FROM trip_bookings WHERE status='Pending'")->fetch_assoc()['total'];
-$approved = $mysqli->query("SELECT COUNT(*) as total FROM trip_bookings WHERE status='Approved'")->fetch_assoc()['total'];
-$rejected = $mysqli->query("SELECT COUNT(*) as total FROM trip_bookings WHERE status='Rejected'")->fetch_assoc()['total'];
-$refunded = $mysqli->query("SELECT COUNT(*) as total FROM trip_bookings WHERE status='Refunded'")->fetch_assoc()['total'];
+/* BOOKING COUNT STATS (Dynamic by Trip Event Filter) */
+$total = $mysqli->query("SELECT COUNT(*) as total FROM trip_bookings $stat_where")->fetch_assoc()['total'] ?? 0;
+$pending = $mysqli->query("SELECT COUNT(*) as total FROM trip_bookings WHERE status='Pending' " . ($trip_filter > 0 ? "AND trip_id = $trip_filter" : ""))->fetch_assoc()['total'] ?? 0;
+$approved = $mysqli->query("SELECT COUNT(*) as total FROM trip_bookings WHERE status='Approved' " . ($trip_filter > 0 ? "AND trip_id = $trip_filter" : ""))->fetch_assoc()['total'] ?? 0;
+$rejected = $mysqli->query("SELECT COUNT(*) as total FROM trip_bookings WHERE status='Rejected' " . ($trip_filter > 0 ? "AND trip_id = $trip_filter" : ""))->fetch_assoc()['total'] ?? 0;
+$refunded = $mysqli->query("SELECT COUNT(*) as total FROM trip_bookings WHERE status='Refunded' " . ($trip_filter > 0 ? "AND trip_id = $trip_filter" : ""))->fetch_assoc()['total'] ?? 0;
+
+/* FINANCIAL STATS (Dynamic by Trip Event Filter) */
+// Total Booking Money: Sum of total money (persons * price) for Approved bookings
+$total_booking_money = $mysqli->query("
+    SELECT SUM(tb.persons * t.price) as total 
+    FROM trip_bookings tb 
+    LEFT JOIN trips t ON tb.trip_id = t.id 
+    WHERE tb.status = 'Approved' " . ($trip_filter > 0 ? "AND tb.trip_id = $trip_filter" : "")
+)->fetch_assoc()['total'] ?? 0;
+
+// Total Advance Paid
+$advance_paid = $mysqli->query("
+    SELECT SUM(advance) as total 
+    FROM trip_bookings 
+    WHERE status != 'Rejected' " . ($trip_filter > 0 ? "AND trip_id = $trip_filter" : "")
+)->fetch_assoc()['total'] ?? 0;
+
+// Total Due Amount
+$due_amount = $mysqli->query("
+    SELECT SUM(due) as total 
+    FROM trip_bookings 
+    WHERE status = 'Approved' " . ($trip_filter > 0 ? "AND trip_id = $trip_filter" : "")
+)->fetch_assoc()['total'] ?? 0;
+
+// Total Expenses
+$total_expenses = $mysqli->query("
+    SELECT SUM(cost) as total 
+    FROM trip_expenses 
+    $expense_where
+")->fetch_assoc()['total'] ?? 0;
+
+// Net Profit / Balance
+$net_profit = $total_booking_money - $total_expenses;
 ?>
 
 <!DOCTYPE html>
@@ -853,9 +928,12 @@ $refunded = $mysqli->query("SELECT COUNT(*) as total FROM trip_bookings WHERE st
                     </select>
                 </form>
 
-                <!-- Book Trip Button -->
+                <!-- Book Trip & Add Expense Buttons -->
                 <button type="button" class="btn-book" onclick="openCreateBookingModal()">
                     <i class="fas fa-plus"></i> Book a Trip
+                </button>
+                <button type="button" class="btn-book" style="background: linear-gradient(135deg, #ef4444, #b91c1c); box-shadow: 0 4px 12px rgba(239, 68, 68, 0.15);" onclick="openAddExpenseModal()">
+                    <i class="fas fa-plus-circle"></i> Add Expense
                 </button>
             </div>
         </div>
@@ -875,8 +953,8 @@ $refunded = $mysqli->query("SELECT COUNT(*) as total FROM trip_bookings WHERE st
             </div>
         <?php endif; ?>
 
-        <!-- STATS GRID -->
-        <div class="stats-grid">
+        <!-- STATS GRID 1: BOOKING COUNTS -->
+        <div class="stats-grid" style="margin-bottom: 20px;">
             <div class="stat-card">
                 <div class="stat-details">
                     <h4>Total Bookings</h4>
@@ -924,6 +1002,59 @@ $refunded = $mysqli->query("SELECT COUNT(*) as total FROM trip_bookings WHERE st
                 </div>
                 <div class="stat-icon cyan">
                     <i class="fa-solid fa-undo"></i>
+                </div>
+            </div>
+        </div>
+
+        <!-- STATS GRID 2: FINANCIAL SUMMARY (DYNAMIC BY TRIP FILTER) -->
+        <div class="stats-grid" style="margin-bottom: 35px;">
+            <div class="stat-card" style="border-left: 4px solid var(--primary);">
+                <div class="stat-details">
+                    <h4>Total Booking Money</h4>
+                    <h3 style="color: var(--primary);">৳<?= number_format($total_booking_money) ?></h3>
+                </div>
+                <div class="stat-icon blue">
+                    <i class="fa-solid fa-sack-dollar"></i>
+                </div>
+            </div>
+
+            <div class="stat-card" style="border-left: 4px solid var(--success);">
+                <div class="stat-details">
+                    <h4>Advance Paid</h4>
+                    <h3 style="color: var(--success);">৳<?= number_format($advance_paid) ?></h3>
+                </div>
+                <div class="stat-icon green">
+                    <i class="fa-solid fa-wallet"></i>
+                </div>
+            </div>
+
+            <div class="stat-card" style="border-left: 4px solid var(--warning);">
+                <div class="stat-details">
+                    <h4>Due Amount</h4>
+                    <h3 style="color: var(--warning);">৳<?= number_format($due_amount) ?></h3>
+                </div>
+                <div class="stat-icon orange">
+                    <i class="fa-solid fa-clock-rotate-left"></i>
+                </div>
+            </div>
+
+            <div class="stat-card" style="border-left: 4px solid var(--danger);">
+                <div class="stat-details">
+                    <h4>Total Expenses</h4>
+                    <h3 style="color: var(--danger);">৳<?= number_format($total_expenses) ?></h3>
+                </div>
+                <div class="stat-icon red">
+                    <i class="fa-solid fa-receipt"></i>
+                </div>
+            </div>
+
+            <div class="stat-card" style="border-left: 4px solid <?= $net_profit >= 0 ? 'var(--success)' : 'var(--danger)' ?>;">
+                <div class="stat-details">
+                    <h4>Net Balance</h4>
+                    <h3 style="color: <?= $net_profit >= 0 ? 'var(--success)' : 'var(--danger)' ?>;">৳<?= number_format($net_profit) ?></h3>
+                </div>
+                <div class="stat-icon <?= $net_profit >= 0 ? 'green' : 'red' ?>">
+                    <i class="fa-solid fa-chart-line"></i>
                 </div>
             </div>
         </div>
@@ -1074,6 +1205,143 @@ $refunded = $mysqli->query("SELECT COUNT(*) as total FROM trip_bookings WHERE st
 
         </div>
 
+        <!-- TRIP EXPENSES LOG TABLE CARD -->
+        <div class="card" style="margin-bottom: 35px;">
+            <div class="card-header-flex">
+                <h3>
+                    <i class="fa-solid fa-receipt" style="color: var(--danger);"></i>
+                    Trip Expenses Log <?= ($trip_filter > 0) ? '(Filtered Event)' : '(All Events)' ?>
+                </h3>
+                <button type="button" class="btn-book" style="background: linear-gradient(135deg, #ef4444, #b91c1c);" onclick="openAddExpenseModal()">
+                    <i class="fas fa-plus-circle"></i> Add Trip Expense
+                </button>
+            </div>
+
+            <div class="table-responsive">
+                <table class="modern-table">
+                    <thead>
+                        <tr>
+                            <th style="width: 50px;">SL</th>
+                            <th>Trip Event</th>
+                            <th>Expense Sector</th>
+                            <th>Cost Amount</th>
+                            <th>Expense By (Auto)</th>
+                            <th>Date & Time</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php
+                        $exp_query = "
+                            SELECT te.*, t.title as trip_title
+                            FROM trip_expenses te
+                            LEFT JOIN trips t ON te.trip_id = t.id
+                            " . ($trip_filter > 0 ? "WHERE te.trip_id = $trip_filter" : "") . "
+                            ORDER BY te.id DESC
+                        ";
+                        $exp_res = $mysqli->query($exp_query);
+                        $exp_sl = 1;
+
+                        if ($exp_res && $exp_res->num_rows > 0):
+                            while($e_row = $exp_res->fetch_assoc()):
+                        ?>
+                            <tr>
+                                <td style="color: var(--slate-600); font-weight: 600;"><?= $exp_sl++ ?></td>
+                                <td>
+                                    <strong style="color: var(--dark);">
+                                        <?= !empty($e_row['trip_title']) ? htmlspecialchars($e_row['trip_title']) : 'General / All Trips' ?>
+                                    </strong>
+                                </td>
+                                <td>
+                                    <span style="background: var(--slate-100); padding: 4px 10px; border-radius: 6px; font-weight: 700; font-size: 13px; color: var(--slate-700);">
+                                        <?= htmlspecialchars($e_row['sector']) ?>
+                                    </span>
+                                </td>
+                                <td style="font-weight: 800; color: var(--danger); font-size: 14.5px;">৳<?= number_format($e_row['cost'], 2) ?></td>
+                                <td>
+                                    <span style="font-weight: 700; color: var(--slate-700);">
+                                        <i class="fas fa-user-circle" style="color: var(--primary);"></i> <?= htmlspecialchars($e_row['created_by']) ?>
+                                    </span>
+                                </td>
+                                <td style="font-size: 12.5px; color: var(--slate-600);"><?= date('d M Y, h:i A', strtotime($e_row['created_at'])) ?></td>
+                                <td>
+                                    <a href="?action=delete_expense&expense_id=<?= $e_row['id'] ?><?= ($trip_filter > 0 ? '&trip_id=' . $trip_filter : '') ?>" 
+                                       class="btn-action-small btn-reject" 
+                                       onclick="return confirm('Delete this expense entry?')">
+                                        <i class="fas fa-trash"></i> Delete
+                                    </a>
+                                </td>
+                            </tr>
+                        <?php 
+                            endwhile;
+                        else:
+                        ?>
+                            <tr>
+                                <td colspan="7" style="text-align: center; color: var(--slate-600); padding: 25px;">
+                                    No trip expenses logged for this selection.
+                                </td>
+                            </tr>
+                        <?php endif; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- ADD EXPENSE MODAL -->
+    <div class="modal-overlay" id="addExpenseModal">
+        <div class="modal-wrapper">
+            <h3>💸 Add New Trip Expense</h3>
+            <form method="POST">
+                <input type="hidden" name="create_expense_submit" value="1">
+
+                <div class="form-group">
+                    <label for="expense_trip_id">Trip Event *</label>
+                    <select name="expense_trip_id" id="expense_trip_id" class="form-control" required>
+                        <option value="0">General / All Trips</option>
+                        <?php
+                        $trips_exp = $mysqli->query("SELECT id, title FROM trips ORDER BY title ASC");
+                        while($te = $trips_exp->fetch_assoc()):
+                            $sel = ($trip_filter == $te['id']) ? 'selected' : '';
+                        ?>
+                            <option value="<?= $te['id'] ?>" <?= $sel ?>><?= htmlspecialchars($te['title']) ?></option>
+                        <?php endwhile; ?>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="sector">Expense Sector *</label>
+                    <input type="text" name="sector" id="sector" class="form-control" list="sector_options" placeholder="e.g., Bus Rent, Food, Hotel, Guide Fee" required>
+                    <datalist id="sector_options">
+                        <option value="Bus / Transport Rent">
+                        <option value="Food & Dining">
+                        <option value="Resort / Hotel Booking">
+                        <option value="Tour Guide Fee">
+                        <option value="Entry Tickets & Pass">
+                        <option value="Fuel / Gas">
+                        <option value="Boat / Launch Rent">
+                        <option value="Marketing & Promotion">
+                        <option value="Miscellaneous / Others">
+                    </datalist>
+                </div>
+
+                <div class="form-group">
+                    <label for="cost">Expense Cost Amount (BDT) *</label>
+                    <input type="number" name="cost" id="cost" class="form-control" min="1" step="0.01" placeholder="Enter amount in BDT" required>
+                </div>
+
+                <div class="form-group">
+                    <label>Expense By (Auto-Filled)</label>
+                    <input type="text" class="form-control" value="<?= htmlspecialchars(ucfirst(explode('@', $_SESSION['admin'] ?? 'Staff')[0])) ?>" readonly style="background: #e2e8f0; font-weight: 700; color: var(--slate-700);">
+                </div>
+
+                <div style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px;">
+                    <button type="button" class="btn-action-small btn-reject" onclick="closeAddExpenseModal()">Cancel</button>
+                    <button type="submit" class="btn-confirm-modal">Save Expense</button>
+                </div>
+            </form>
+        </div>
     </div>
 
     <!-- 1. APPROVE BOOKING MODAL -->
@@ -1470,17 +1738,27 @@ $refunded = $mysqli->query("SELECT COUNT(*) as total FROM trip_bookings WHERE st
             window.print();
         }
 
+        function openAddExpenseModal() {
+            document.getElementById('addExpenseModal').style.display = 'flex';
+        }
+
+        function closeAddExpenseModal() {
+            document.getElementById('addExpenseModal').style.display = 'none';
+        }
+
         /* CLICK OUTSIDE MODALS TO CLOSE */
         window.addEventListener('click', function(e) {
             const approveModal = document.getElementById('approveModal');
             const createModal = document.getElementById('createBookingModal');
             const refundModal = document.getElementById('refundModal');
             const invoiceModal = document.getElementById('invoiceModal');
+            const expenseModal = document.getElementById('addExpenseModal');
 
             if (e.target === approveModal) approveModal.style.display = 'none';
             if (e.target === createModal) createModal.style.display = 'none';
             if (e.target === refundModal) refundModal.style.display = 'none';
             if (e.target === invoiceModal) invoiceModal.style.display = 'none';
+            if (e.target === expenseModal) expenseModal.style.display = 'none';
         });
 
         /* SEARCH FILTER */
