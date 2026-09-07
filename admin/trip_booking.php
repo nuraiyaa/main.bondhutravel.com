@@ -1942,6 +1942,42 @@ while($tr_item = $all_trips_res->fetch_assoc()) {
         // TRIP SEAT DATA INJECTED FROM BACKEND
         const TRIP_SEAT_DATA = <?= json_encode($trip_seat_data) ?>;
 
+        /* SEAT CODE NORMALIZER (CONVERTS LEGACY FORMAT 1A, 1B TO A1, A2) */
+        function normalizeSeatCode(seatCode) {
+            if (!seatCode) return '';
+            seatCode = String(seatCode).trim().toUpperCase();
+
+            // Check if it's legacy pattern like "1A", "2B", "10D", "11A"
+            const legacyMatch = seatCode.match(/^(\d+)([A-E])$/);
+            if (legacyMatch) {
+                const rowNum = parseInt(legacyMatch[1]);
+                const colLetter = legacyMatch[2];
+                const rowLetters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P'];
+                const rLetter = rowLetters[rowNum - 1] || ('R' + rowNum);
+
+                let colNum = 1;
+                if (colLetter === 'A') colNum = 1;
+                else if (colLetter === 'B') colNum = 2;
+                else if (colLetter === 'C') colNum = 3;
+                else if (colLetter === 'D') colNum = (rowNum >= 10 ? 4 : 3);
+                else if (colLetter === 'E') colNum = (rowNum >= 10 ? 5 : 4);
+
+                return `${rLetter}${colNum}`;
+            }
+            return seatCode;
+        }
+
+        function getBookInfo(seatCode, bookedMap) {
+            if (!bookedMap) return null;
+            if (bookedMap[seatCode]) return bookedMap[seatCode];
+            for (let key in bookedMap) {
+                if (normalizeSeatCode(key) === seatCode) {
+                    return bookedMap[key];
+                }
+            }
+            return null;
+        }
+
         /* 3D BUS SEAT SIMULATION RENDERER */
         function renderBusSeatSimulation(containerId, tripId, targetInputId, currentBookingId = null, isCreateModal = false) {
             const container = document.getElementById(containerId);
@@ -1968,9 +2004,16 @@ while($tr_item = $all_trips_res->fetch_assoc()) {
             const grid = document.createElement('div');
             grid.className = 'bus-seats-grid';
 
-            // Currently selected seats array
+            // Currently selected seats array (normalized to A1, A2 format)
             const currentInput = document.getElementById(targetInputId);
-            let selectedSeats = (currentInput?.value || '').split(',').map(s => s.trim()).filter(Boolean);
+            let selectedSeats = (currentInput?.value || '')
+                .split(',')
+                .map(s => normalizeSeatCode(s))
+                .filter(Boolean);
+
+            if (currentInput && selectedSeats.length > 0) {
+                currentInput.value = selectedSeats.join(', ');
+            }
 
             const rowsCount = Math.max(1, Math.ceil((totalSeats - 5) / 4));
             const rowLetters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P'];
@@ -1981,7 +2024,7 @@ while($tr_item = $all_trips_res->fetch_assoc()) {
                 seatBox.innerText = seatCode;
                 seatBox.setAttribute('data-seat', seatCode);
 
-                const bookInfo = bookedMap[seatCode];
+                const bookInfo = getBookInfo(seatCode, bookedMap);
                 const isBooked = bookInfo && (currentBookingId === null || parseInt(bookInfo.booking_id) !== parseInt(currentBookingId));
 
                 if (isBooked) {
