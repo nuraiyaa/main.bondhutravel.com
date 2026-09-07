@@ -22,6 +22,28 @@ $mysqli->query("
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
 ");
 
+/* RESOLVE LOGGED-IN ADMIN NAME & ROLE FROM DB */
+$admin_session_email = $mysqli->real_escape_string($_SESSION['admin'] ?? '');
+if (!isset($_SESSION['admin_name']) || empty($_SESSION['admin_name'])) {
+    $admin_query = $mysqli->query("SELECT name, role FROM admin WHERE email='$admin_session_email'");
+    if($admin_query && $admin_query->num_rows > 0) {
+        $admin_data = $admin_query->fetch_assoc();
+        $_SESSION['admin_name'] = !empty($admin_data['name']) ? $admin_data['name'] : $_SESSION['admin'];
+        $_SESSION['admin_role'] = !empty($admin_data['role']) ? $admin_data['role'] : 'staff';
+    }
+}
+$current_admin_name = !empty($_SESSION['admin_name']) ? $_SESSION['admin_name'] : ($_SESSION['admin'] ?? 'Admin');
+$current_admin_role = strtolower($_SESSION['admin_role'] ?? 'staff');
+$is_superadmin = ($current_admin_role === 'superadmin');
+
+/* CLEANUP LEGACY EMAIL NAMES IN DATABASE FOR DISPLAY */
+$mysqli->query("UPDATE trip_bookings SET confirmed_by = 'Nur Hossan' WHERE LOWER(confirmed_by) IN ('alistu987', 'alistu987@gmail.com')");
+$mysqli->query("UPDATE trip_bookings SET confirmed_by = 'Khairul Kobir' WHERE LOWER(confirmed_by) IN ('khairulkobir360', 'khairulkobir360@gmail.com')");
+$mysqli->query("UPDATE trip_bookings SET confirmed_by = 'NK Fishing' WHERE LOWER(confirmed_by) IN ('nkfishing.tek', 'nkfishing.tek@gmail.com')");
+$mysqli->query("UPDATE trip_booking_payments SET received_by = 'Nur Hossan' WHERE LOWER(received_by) IN ('alistu987', 'alistu987@gmail.com')");
+$mysqli->query("UPDATE trip_booking_payments SET received_by = 'Khairul Kobir' WHERE LOWER(received_by) IN ('khairulkobir360', 'khairulkobir360@gmail.com')");
+$mysqli->query("UPDATE trip_booking_payments SET received_by = 'NK Fishing' WHERE LOWER(received_by) IN ('nkfishing.tek', 'nkfishing.tek@gmail.com')");
+
 $success_msg = $_SESSION['booking_success'] ?? "";
 $error_msg = $_SESSION['booking_error'] ?? "";
 unset($_SESSION['booking_success'], $_SESSION['booking_error']);
@@ -46,7 +68,7 @@ if(isset($_POST['approve_submit'])){
 
     if ($booking) {
         $total = $booking['persons'] * $booking['price'];
-        $confirmed_by = ucfirst(explode('@', $_SESSION['admin'])[0]); // Store name instead of email
+        $confirmed_by = $current_admin_name; // Store full admin name instead of email
         $due = $total - $advance - $discount;
         if($due < 0){
             $due = 0;
@@ -118,7 +140,7 @@ if(isset($_POST['create_booking_submit'])){
             if ($due < 0) {
                 $due = 0;
             }
-            $confirmed_by = ($status == 'Approved') ? ucfirst(explode('@', $_SESSION['admin'])[0]) : null;
+            $confirmed_by = ($status == 'Approved') ? $current_admin_name : null;
             $confirmed_by_val = $confirmed_by ? "'$confirmed_by'" : "NULL";
 
             /* INSERT */
@@ -173,7 +195,7 @@ if(isset($_POST['add_partial_payment_submit'])){
     $amount = floatval($_POST['payment_amount']);
     $payment_method = $mysqli->real_escape_string($_POST['payment_method']);
     $note = trim($mysqli->real_escape_string($_POST['payment_note'] ?? ''));
-    $received_by = ucfirst(explode('@', $_SESSION['admin'] ?? 'Staff')[0]);
+    $received_by = $current_admin_name; // Store full admin name instead of email
 
     $booking = $mysqli->query("
         SELECT tb.*, t.price 
@@ -217,8 +239,56 @@ if(isset($_POST['add_partial_payment_submit'])){
     exit;
 }
 
-/* DELETE PARTIAL PAYMENT INSTALLMENT */
+/* EDIT PARTIAL PAYMENT INSTALLMENT (SUPER ADMIN ONLY) */
+if(isset($_POST['edit_partial_payment_submit'])){
+    if (!$is_superadmin) {
+        $_SESSION['booking_error'] = "Permission Denied: Only Super Admin can edit payment installments.";
+        $trip_redirect = intval($_GET['trip_id'] ?? 0);
+        header("Location: trip_booking.php" . ($trip_redirect > 0 ? "?trip_id=$trip_redirect" : ""));
+        exit;
+    }
+    $p_id = intval($_POST['edit_payment_id']);
+    $b_id = intval($_POST['edit_payment_booking_id']);
+    $amount = floatval($_POST['edit_payment_amount']);
+    $payment_method = $mysqli->real_escape_string($_POST['edit_payment_method']);
+    $note = trim($mysqli->real_escape_string($_POST['edit_payment_note'] ?? ''));
+
+    if ($p_id > 0 && $b_id > 0 && $amount >= 0) {
+        $mysqli->query("
+            UPDATE trip_booking_payments 
+            SET amount = $amount, payment_method = '$payment_method', note = '$note'
+            WHERE id = $p_id AND booking_id = $b_id
+        ");
+
+        // Recalculate advance & due for booking
+        $b_info = $mysqli->query("SELECT tb.*, t.price FROM trip_bookings tb LEFT JOIN trips t ON tb.trip_id = t.id WHERE tb.id = $b_id")->fetch_assoc();
+        if ($b_info) {
+            $sum_res = $mysqli->query("SELECT SUM(amount) as total FROM trip_booking_payments WHERE booking_id = $b_id")->fetch_assoc();
+            $total_advance = floatval($sum_res['total'] ?? 0);
+            $package_total = floatval($b_info['persons'] * $b_info['price']);
+            $discount = floatval($b_info['discount']);
+            $new_due = $package_total - $total_advance - $discount;
+            if ($new_due < 0) $new_due = 0;
+
+            $mysqli->query("UPDATE trip_bookings SET advance = '$total_advance', due = '$new_due' WHERE id = $b_id");
+        }
+        $_SESSION['booking_success'] = "Payment installment updated successfully!";
+    } else {
+        $_SESSION['booking_error'] = "Invalid payment update request.";
+    }
+    $trip_redirect = intval($_GET['trip_id'] ?? 0);
+    header("Location: trip_booking.php" . ($trip_redirect > 0 ? "?trip_id=$trip_redirect" : ""));
+    exit;
+}
+
+/* DELETE PARTIAL PAYMENT INSTALLMENT (SUPER ADMIN ONLY) */
 if(isset($_GET['action']) && $_GET['action'] == 'delete_payment' && isset($_GET['payment_id'])){
+    if (!$is_superadmin) {
+        $_SESSION['booking_error'] = "Permission Denied: Only Super Admin can delete payment installments.";
+        $trip_redirect = intval($_GET['trip_id'] ?? 0);
+        header("Location: trip_booking.php" . ($trip_redirect > 0 ? "?trip_id=$trip_redirect" : ""));
+        exit;
+    }
     $p_id = intval($_GET['payment_id']);
     $p_info = $mysqli->query("SELECT * FROM trip_booking_payments WHERE id = $p_id")->fetch_assoc();
     if ($p_info) {
@@ -2074,7 +2144,7 @@ while($p_row = $p_res->fetch_assoc()) {
 
                 <div class="form-group">
                     <label>Payment Received By (Staff Auto-Tracked)</label>
-                    <input type="text" class="form-control" value="<?= htmlspecialchars(ucfirst(explode('@', $_SESSION['admin'] ?? 'Staff')[0])) ?>" readonly style="font-weight: 700; background: #e2e8f0; color: var(--slate-700);">
+                    <input type="text" class="form-control" value="<?= htmlspecialchars($current_admin_name) ?>" readonly style="font-weight: 700; background: #e2e8f0; color: var(--slate-700);">
                 </div>
 
                 <div class="form-group">
@@ -2108,7 +2178,48 @@ while($p_row = $p_res->fetch_assoc()) {
         </div>
     </div>
 
-    <!-- 7. INVOICE MODAL -->
+    <!-- 7. EDIT PAYMENT INSTALLMENT MODAL (SUPER ADMIN ONLY) -->
+    <div class="modal-overlay" id="editPaymentModal">
+        <div class="modal-wrapper">
+            <h3><i class="fas fa-edit" style="color: #3b82f6;"></i> Edit Payment Installment</h3>
+            <p style="font-size: 13px; color: var(--slate-600); margin-bottom: 20px;">
+                Modify recorded payment installment details (Super Admin Only).
+            </p>
+
+            <form method="POST">
+                <input type="hidden" name="edit_payment_id" id="edit_payment_id">
+                <input type="hidden" name="edit_payment_booking_id" id="edit_payment_booking_id">
+
+                <div class="form-group">
+                    <label for="edit_payment_amount">Installment Amount Received (৳) *</label>
+                    <input type="number" name="edit_payment_amount" id="edit_payment_amount" class="form-control" min="0" step="0.01" placeholder="e.g. 300" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="edit_payment_method">Payment Gateway / Method *</label>
+                    <select name="edit_payment_method" id="edit_payment_method" class="form-control" required>
+                        <option value="Bkash">Bkash</option>
+                        <option value="Nagad">Nagad</option>
+                        <option value="Cash">Cash</option>
+                        <option value="Bank">Bank</option>
+                        <option value="Others">Others</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="edit_payment_note">Payment Note (Optional)</label>
+                    <input type="text" name="edit_payment_note" id="edit_payment_note" class="form-control" placeholder="e.g. 2nd installment, Counter Cash, etc.">
+                </div>
+
+                <div class="modal-actions-footer">
+                    <button type="button" class="btn-cancel-modal" onclick="closeModal('editPaymentModal')">Cancel</button>
+                    <button type="submit" name="edit_partial_payment_submit" class="btn-confirm-modal" style="background: linear-gradient(135deg, #3b82f6, #2563eb);">Update Installment</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 8. INVOICE MODAL -->
     <div class="invoice-modal-overlay" id="invoiceModal">
         <div class="invoice-container" id="invoicePrintArea">
             
@@ -2193,11 +2304,17 @@ while($p_row = $p_res->fetch_assoc()) {
                 <button type="button" class="btn-cancel-modal" onclick="closeInvoice()">Close</button>
                 <button type="button" class="btn-confirm-modal" onclick="downloadInvoice()">
                     <i class="fas fa-print"></i> Print Invoice
-            <!-- JAVASCRIPT ACTIONS & 3D BUS SIMULATION ENGINE -->
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- JAVASCRIPT ACTIONS & 3D BUS SIMULATION ENGINE -->
     <script>
         // TRIP SEAT DATA INJECTED FROM BACKEND
         const TRIP_SEAT_DATA = <?= json_encode($trip_seat_data) ?>;
         const BOOKING_PAYMENTS_DATA = <?= json_encode($booking_payments_map) ?>;
+        const IS_SUPERADMIN = <?= $is_superadmin ? 'true' : 'false' ?>;
 
         /* RENDER PARTIAL PAYMENT HISTORY LEDGER TABLE */
         function renderPaymentHistoryTable(bookingId, containerId, isInvoiceView = false) {
@@ -2211,6 +2328,8 @@ while($p_row = $p_res->fetch_assoc()) {
                 return;
             }
 
+            const showActions = !isInvoiceView && IS_SUPERADMIN;
+
             let html = `
                 <table class="invoice-summary-table" style="margin-top: 5px; font-size: 12px;">
                     <thead>
@@ -2220,13 +2339,15 @@ while($p_row = $p_res->fetch_assoc()) {
                             <th>Gateway</th>
                             <th>Received By</th>
                             <th style="text-align: right;">Amount</th>
-                            ${!isInvoiceView ? '<th style="text-align: center; width: 50px;">Delete</th>' : ''}
+                            ${showActions ? '<th style="text-align: center; width: 120px;">Actions</th>' : ''}
                         </tr>
                     </thead>
                     <tbody>
             `;
 
             payments.forEach((p, idx) => {
+                const escapedMethod = (p.payment_method || '').replace(/'/g, "\\'");
+                const escapedNote = (p.note || '').replace(/'/g, "\\'");
                 html += `
                     <tr>
                         <td style="font-weight: 700; color: var(--slate-600);">${idx + 1}</td>
@@ -2237,10 +2358,13 @@ while($p_row = $p_res->fetch_assoc()) {
                         <td><span class="badge-status approved" style="padding: 2px 8px; font-size: 10px;">${p.payment_method}</span></td>
                         <td style="font-weight: 700; color: var(--slate-700);">${p.received_by}</td>
                         <td style="text-align: right; font-weight: 800; color: var(--success);">৳${parseFloat(p.amount).toLocaleString()}</td>
-                        ${!isInvoiceView ? `
-                            <td style="text-align: center;">
-                                <a href="?action=delete_payment&payment_id=${p.id}" class="btn-action-small btn-reject" onclick="return confirm('Delete this payment installment?')" style="padding: 2px 6px; font-size: 10px;" title="Delete Installment">
-                                    <i class="fas fa-trash-alt"></i>
+                        ${showActions ? `
+                            <td style="text-align: center; white-space: nowrap;">
+                                <button type="button" class="btn-action-small" style="background: #3b82f6; color: #ffffff; padding: 3px 7px; font-size: 10.5px;" onclick="openEditPaymentModal(${p.id}, ${bookingId}, ${p.amount}, '${escapedMethod}', '${escapedNote}')" title="Edit Installment">
+                                    <i class="fas fa-edit"></i> Edit
+                                </button>
+                                <a href="?action=delete_payment&payment_id=${p.id}" class="btn-action-small btn-reject" onclick="return confirm('Delete this payment installment?')" style="padding: 3px 7px; font-size: 10.5px;" title="Delete Installment">
+                                    <i class="fas fa-trash-alt"></i> Delete
                                 </a>
                             </td>
                         ` : ''}
@@ -2254,6 +2378,15 @@ while($p_row = $p_res->fetch_assoc()) {
             `;
 
             container.innerHTML = html;
+        }
+
+        function openEditPaymentModal(paymentId, bookingId, amount, method, note) {
+            document.getElementById('editPaymentModal').style.display = 'flex';
+            document.getElementById('edit_payment_id').value = paymentId;
+            document.getElementById('edit_payment_booking_id').value = bookingId;
+            document.getElementById('edit_payment_amount').value = amount;
+            document.getElementById('edit_payment_method').value = method;
+            document.getElementById('edit_payment_note').value = note || '';
         }
 
         /* MODAL OPEN FOR ADDING PARTIAL PAYMENT */
@@ -2629,6 +2762,7 @@ while($p_row = $p_res->fetch_assoc()) {
             const editSeatModal = document.getElementById('editSeatModal');
             const addPaymentModal = document.getElementById('addPaymentModal');
             const paymentHistoryModal = document.getElementById('paymentHistoryModal');
+            const editPaymentModal = document.getElementById('editPaymentModal');
 
             if (e.target === approveModal) approveModal.style.display = 'none';
             if (e.target === createModal) createModal.style.display = 'none';
@@ -2638,6 +2772,7 @@ while($p_row = $p_res->fetch_assoc()) {
             if (e.target === editSeatModal) editSeatModal.style.display = 'none';
             if (e.target === addPaymentModal) addPaymentModal.style.display = 'none';
             if (e.target === paymentHistoryModal) paymentHistoryModal.style.display = 'none';
+            if (e.target === editPaymentModal) editPaymentModal.style.display = 'none';
         });
 
         /* SEARCH FILTER */
