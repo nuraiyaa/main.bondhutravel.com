@@ -900,62 +900,121 @@ while($p_row = $p_res->fetch_assoc()) {
         .badge-status.rejected { background: var(--danger-light); color: var(--danger); border: 1px solid rgba(239, 68, 68, 0.15); }
         .badge-status.refunded { background: var(--info-light); color: var(--info); border: 1px solid rgba(14, 165, 233, 0.15); }
 
-        /* Action elements */
+        /* Action elements & Flex layout */
+        .actions {
+            display: inline-flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 6px;
+            min-width: 250px;
+        }
+
         .btn-action-small {
-            padding: 6px 12px;
-            border-radius: 8px;
-            font-size: 12px;
-            font-weight: 700;
-            cursor: pointer;
-            text-decoration: none;
             display: inline-flex;
             align-items: center;
-            gap: 5px;
+            justify-content: center;
+            gap: 5.5px;
+            padding: 6px 12px;
+            border-radius: 8px;
+            font-size: 11.5px;
+            font-weight: 700;
+            line-height: 1.25;
+            white-space: nowrap;
+            cursor: pointer;
+            text-decoration: none;
             border: 1px solid transparent;
-            transition: all 0.2s ease;
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            box-shadow: 0 1px 2.5px rgba(0, 0, 0, 0.06);
+        }
+
+        .btn-action-small:hover {
+            transform: translateY(-1.5px);
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.12);
+        }
+
+        .btn-action-small:active {
+            transform: translateY(0);
+            box-shadow: none;
+        }
+
+        .btn-action-small i {
+            font-size: 11px;
         }
 
         .btn-action-small.btn-approve {
-            background: var(--success-light);
-            color: var(--success);
-            border-color: rgba(16, 185, 129, 0.1);
+            background: #10b981;
+            color: #ffffff;
+            border-color: #059669;
         }
 
         .btn-action-small.btn-approve:hover {
-            background: var(--success);
+            background: #059669;
             color: #ffffff;
         }
 
         .btn-action-small.btn-reject {
-            background: var(--danger-light);
-            color: var(--danger);
-            border-color: rgba(239, 68, 68, 0.1);
+            background: #ef4444;
+            color: #ffffff;
+            border-color: #dc2626;
         }
 
         .btn-action-small.btn-reject:hover {
-            background: var(--danger);
+            background: #dc2626;
+            color: #ffffff;
+        }
+
+        .btn-action-small.btn-edit-seat {
+            background: #3b82f6;
+            color: #ffffff;
+            border-color: #2563eb;
+        }
+
+        .btn-action-small.btn-edit-seat:hover {
+            background: #2563eb;
             color: #ffffff;
         }
 
         .btn-action-small.btn-refund {
-            background: var(--info-light);
-            color: var(--info);
-            border-color: rgba(14, 165, 233, 0.1);
+            background: #ea580c;
+            color: #ffffff;
+            border-color: #c2410c;
         }
 
         .btn-action-small.btn-refund:hover {
-            background: var(--info);
+            background: #c2410c;
+            color: #ffffff;
+        }
+
+        .btn-action-small.btn-add-payment {
+            background: #10b981;
+            color: #ffffff;
+            border-color: #059669;
+        }
+
+        .btn-action-small.btn-add-payment:hover {
+            background: #059669;
+            color: #ffffff;
+        }
+
+        .btn-action-small.btn-history {
+            background: #6366f1;
+            color: #ffffff;
+            border-color: #4f46e5;
+        }
+
+        .btn-action-small.btn-history:hover {
+            background: #4f46e5;
             color: #ffffff;
         }
 
         .btn-action-small.btn-invoice {
-            background: var(--slate-100);
-            color: var(--slate-700);
-            border-color: var(--slate-200);
+            background: #475569;
+            color: #ffffff;
+            border-color: #334155;
         }
 
         .btn-action-small.btn-invoice:hover {
-            background: var(--slate-700);
+            background: #334155;
             color: #ffffff;
         }
 
@@ -1440,8 +1499,8 @@ while($p_row = $p_res->fetch_assoc()) {
                             <th style="min-width: 180px;">Notes & Refund</th>
                             <th>Confirmed By</th>
                             <th>Status</th>
-                            <th>Actions</th>
-                            <th>Invoice</th>
+                            <th style="min-width: 250px;">Actions</th>
+                            <th style="min-width: 95px;">Invoice</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -1504,20 +1563,20 @@ while($p_row = $p_res->fetch_assoc()) {
                                     <?php if($row['status'] == 'Pending'): ?>
                                         <button type="button" class="btn-action-small btn-approve" 
                                                 onclick="openApproveModal(<?= $row['id'] ?>, <?= $totalPrice ?>, <?= $row['trip_id'] ?>, '<?= htmlspecialchars($row['seat_number'] ?? '', ENT_QUOTES) ?>', <?= intval($row['is_female'] ?? 0) ?>)">
-                                            Approve
+                                            <i class="fas fa-check"></i> Approve
                                         </button>
                                         <a href="?action=reject&id=<?= $row['id'] ?>" class="btn-action-small btn-reject" 
                                            onclick="return confirm('Reject this booking request?')">
-                                            Reject
+                                            <i class="fas fa-times"></i> Reject
                                         </a>
                                     <?php elseif($row['status'] == 'Approved'): ?>
-                                        <button type="button" class="btn-action-small" style="background: #3b82f6; color: #ffffff;" 
+                                        <button type="button" class="btn-action-small btn-edit-seat" 
                                                 onclick="openEditSeatModal(<?= $row['id'] ?>, <?= $row['trip_id'] ?>, '<?= htmlspecialchars($row['name'], ENT_QUOTES) ?>', '<?= htmlspecialchars($row['seat_number'] ?? '', ENT_QUOTES) ?>', <?= intval($row['is_female'] ?? 0) ?>)">
                                             <i class="fas fa-chair"></i> Edit Seat
                                         </button>
                                         <button type="button" class="btn-action-small btn-refund" 
                                                 onclick="openRefundModal(<?= $row['id'] ?>, <?= $row['advance'] ?>)">
-                                            Refund
+                                            <i class="fas fa-undo"></i> Refund
                                         </button>
                                     <?php else: ?>
                                         <span style="font-size: 12px; color: var(--slate-600); font-weight: 700;">-</span>
@@ -1525,12 +1584,12 @@ while($p_row = $p_res->fetch_assoc()) {
 
                                     <?php if($row['status'] != 'Rejected' && $row['status'] != 'Refunded'): ?>
                                         <?php if($row['due'] > 0): ?>
-                                            <button type="button" class="btn-action-small" style="background: #10b981; color: #ffffff;" 
+                                            <button type="button" class="btn-action-small btn-add-payment" 
                                                     onclick="openAddPaymentModal(<?= $row['id'] ?>, '<?= htmlspecialchars($row['name'], ENT_QUOTES) ?>', <?= $totalPrice ?>, <?= $row['advance'] ?>, <?= $row['due'] ?>)">
-                                                <i class="fas fa-credit-card"></i> Add Payment
+                                                <i class="fas fa-plus-circle"></i> Add Payment
                                             </button>
                                         <?php endif; ?>
-                                        <button type="button" class="btn-action-small" style="background: #6366f1; color: #ffffff;" 
+                                        <button type="button" class="btn-action-small btn-history" 
                                                 onclick="openPaymentHistoryModal(<?= $row['id'] ?>, '<?= htmlspecialchars($row['name'], ENT_QUOTES) ?>')">
                                             <i class="fas fa-history"></i> History
                                         </button>
