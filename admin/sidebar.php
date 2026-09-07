@@ -27,6 +27,12 @@ $roleName = ($role == 'superadmin') ? 'Super Admin' : 'Staff Admin';
                 <span class="text">Dashboard</span>
             </a>
         </li>
+        <li class="<?php echo ($currentPage == 'staff_collections.php') ? 'active' : ''; ?>">
+            <a href="staff_collections.php">
+                <i class="fas fa-wallet"></i> 
+                <span class="text">Staff Cash Collections</span>
+            </a>
+        </li>
         <?php } ?>
 
         <li class="<?php echo ($currentPage == 'trips.php') ? 'active' : ''; ?>">
