@@ -75,7 +75,132 @@
         📞 01850211813
     </p>
 </div>
+    <!-- FLOATING WHATSAPP BUTTON -->
+    <div class="whatsapp-float-container">
+        <a href="https://wa.me/8801816974779?text=Hello%20Bondhu%20Travel!%20I%20would%20like%20to%20query%20about%20your%20travel%20packages." target="_blank" class="whatsapp-float-btn" title="Chat with Us on WhatsApp" aria-label="WhatsApp Chat">
+            <div class="whatsapp-pulse-ring"></div>
+            <div class="whatsapp-icon-box">
+                <i class="fab fa-whatsapp"></i>
+            </div>
+            <span class="whatsapp-tooltip">Chat with Us on WhatsApp</span>
+        </a>
+    </div>
+
     <style> 
+    /* FLOATING WHATSAPP BUTTON STYLES */
+    .whatsapp-float-container {
+        position: fixed;
+        bottom: 25px;
+        right: 25px;
+        z-index: 99999;
+        user-select: none;
+    }
+
+    .whatsapp-float-btn {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 60px;
+        height: 60px;
+        background: linear-gradient(135deg, #25D366 0%, #128C7E 100%);
+        color: #ffffff !important;
+        border-radius: 50%;
+        text-decoration: none;
+        box-shadow: 0 8px 24px rgba(37, 211, 102, 0.45);
+        transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    .whatsapp-float-btn:hover {
+        transform: scale(1.08) translateY(-3px);
+        box-shadow: 0 12px 30px rgba(37, 211, 102, 0.6);
+        color: #ffffff !important;
+    }
+
+    .whatsapp-icon-box {
+        font-size: 32px;
+        line-height: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        position: relative;
+        z-index: 2;
+    }
+
+    .whatsapp-pulse-ring {
+        position: absolute;
+        inset: -6px;
+        border-radius: 50%;
+        background: rgba(37, 211, 102, 0.4);
+        animation: waPulse 2s infinite ease-out;
+        z-index: 1;
+    }
+
+    @keyframes waPulse {
+        0% {
+            transform: scale(0.95);
+            opacity: 0.8;
+        }
+        50% {
+            transform: scale(1.25);
+            opacity: 0;
+        }
+        100% {
+            transform: scale(1.25);
+            opacity: 0;
+        }
+    }
+
+    .whatsapp-tooltip {
+        position: absolute;
+        right: 72px;
+        background: #0f172a;
+        color: #ffffff;
+        padding: 7px 14px;
+        border-radius: 20px;
+        font-size: 12.5px;
+        font-weight: 700;
+        white-space: nowrap;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+        opacity: 0;
+        visibility: hidden;
+        transform: translateX(10px);
+        transition: all 0.25s ease;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        pointer-events: none;
+    }
+
+    .whatsapp-tooltip::after {
+        content: '';
+        position: absolute;
+        right: -6px;
+        top: 50%;
+        transform: translateY(-50%);
+        border-width: 6px 0 6px 6px;
+        border-style: solid;
+        border-color: transparent transparent transparent #0f172a;
+    }
+
+    .whatsapp-float-btn:hover .whatsapp-tooltip {
+        opacity: 1;
+        visibility: visible;
+        transform: translateX(0);
+    }
+
+    @media (max-width: 576px) {
+        .whatsapp-float-container {
+            bottom: 20px;
+            right: 20px;
+        }
+        .whatsapp-float-btn {
+            width: 54px;
+            height: 54px;
+        }
+        .whatsapp-icon-box {
+            font-size: 28px;
+        }
+    }
+
     .site-footer {
     background: #0f172a;
     color: #cbd5e1;

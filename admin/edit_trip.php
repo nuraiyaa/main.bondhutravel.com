@@ -2,8 +2,9 @@
 session_start();
 include '../config/config.php';
 
-/* ENSURE COLUMN EXISTS */
+/* ENSURE COLUMNS EXIST */
 $mysqli->query("ALTER TABLE `trips` ADD COLUMN IF NOT EXISTS `bus_seat_plan` VARCHAR(50) DEFAULT 'standard_2x2'");
+$mysqli->query("ALTER TABLE `trips` ADD COLUMN IF NOT EXISTS `couple_price` DECIMAL(10,2) DEFAULT 0");
 
 $id = intval($_GET['id'] ?? 0);
 
@@ -25,7 +26,8 @@ if(isset($_POST['submit'])){
     $total_seats = $_POST['total_seats'];
     $bus_seat_plan = $_POST['bus_seat_plan'] ?? 'standard_2x2';
     $location = $_POST['location'];
-    $price = $_POST['price'];
+    $price = floatval($_POST['price'] ?? 0);
+    $couple_price = floatval($_POST['couple_price'] ?? 0);
     $group_size = $_POST['group_size'];
     $transport = $_POST['transport'];
     $arrival = $_POST['arrival_from'];
@@ -71,6 +73,7 @@ if(isset($_POST['submit'])){
         bus_seat_plan='$bus_seat_plan',
         location='$location',
         price='$price',
+        couple_price='$couple_price',
         group_size='$group_size',
         transport='$transport',
         arrival_from='$arrival',
@@ -452,12 +455,26 @@ textarea{
 
                 <!-- PRICE -->
                 <div class="input-group">
-                    <label>Price</label>
+                    <label>Standard Price (Per Person) (৳)</label>
 
                     <input
                     type="number"
+                    step="0.01"
                     name="price"
-                    value="<?= $trip['price'] ?>">
+                    value="<?= htmlspecialchars($trip['price']) ?>"
+                    required>
+                </div>
+
+                <!-- COUPLE PRICE -->
+                <div class="input-group">
+                    <label>Couple Package Price (৳)</label>
+
+                    <input
+                    type="number"
+                    step="0.01"
+                    name="couple_price"
+                    placeholder="e.g. 9500 (Optional)"
+                    value="<?= htmlspecialchars($trip['couple_price'] ?? 0) ?>">
                 </div>
 
                 <!-- GROUP -->

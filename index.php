@@ -147,95 +147,267 @@ include 'head.php';
     </div>
 </section>
 
-<!-- HOUSE BOAT GALLERY -->
-<section class="houseboat-gallery-section">
-
+<!-- BANGLADESH HERITAGE & TOURISM GALLERY -->
+<section class="heritage-gallery-section">
     <div class="container">
-
         <div class="gallery-head reveal-gallery">
-            <span class="gallery-tag">Luxury Experience</span>
-
-            <h2>
-                Explore Our <span>House Boats</span>
-            </h2>
-
-            <p>
-                Discover premium interiors, luxury cabins, rooftop views
-                and unforgettable moments on water.
-            </p>
+            <span class="gallery-tag"><i class="fas fa-landmark"></i> Discover Bangladesh</span>
+            <h2>Heritage, Tourism & <span>Haor Wonders</span></h2>
+            <p>Immerse yourself in the timeless history, crystal coral islands, lush mangrove forests, and tranquil freshwater haors of Bangladesh.</p>
         </div>
 
-        <!-- IMAGE GALLERY -->
-        <div class="houseboat-gallery-grid">
-
-            <div class="gallery-item large reveal-gallery">
-                <img src="assets/images/houseboat-gallery/1.webp" alt="" loading="lazy" decoding="async">
-            </div>
-
-            <div class="gallery-item reveal-gallery">
-                <img src="assets/images/houseboat-gallery/2.webp" alt="" loading="lazy" decoding="async">
-            </div>
-
-            <div class="gallery-item reveal-gallery">
-                <img src="assets/images/houseboat-gallery/3.webp" alt="" loading="lazy" decoding="async">
-            </div>
-
-            <div class="gallery-item reveal-gallery">
-                <img src="assets/images/houseboat-gallery/4.webp" alt="" loading="lazy" decoding="async">
-            </div>
-
-            <div class="gallery-item wide reveal-gallery">
-                <img src="assets/images/houseboat-gallery/5.webp" alt="" loading="lazy" decoding="async">
-            </div>
-            <div class="gallery-item wide reveal-gallery">
-                <img src="assets/images/houseboat-gallery/6.webp" alt="" loading="lazy" decoding="async">
-            </div>
-            <div class="gallery-item wide reveal-gallery">
-                <img src="assets/images/houseboat-gallery/7.webp" alt="" loading="lazy" decoding="async">
-            </div>
-            <div class="gallery-item wide reveal-gallery">
-                <img src="assets/images/houseboat-gallery/8.webp" alt="" loading="lazy" decoding="async">
-            </div>
-            <div class="gallery-item wide reveal-gallery">
-                <img src="assets/images/houseboat-gallery/9.webp" alt="" loading="lazy" decoding="async">
-            </div>
-            <div class="gallery-item wide reveal-gallery">
-                <img src="assets/images/houseboat-gallery/10.webp" alt="" loading="lazy" decoding="async">
-            </div>
-
-
-        </div>
-
-        <!-- VIDEO SECTION -->
-        <div class="gallery-video-wrap">
-
-            <div class="video-card reveal-gallery">
-                <video controls preload="none" poster="assets/images/houseboat-gallery/video-thumb1.webp">
-                    <source src="assets/videos/boat1.webm" type="video/mp4">
-                </video>
-
-                <div class="video-content">
-                    <h3>Rooftop Sunset View- Musafir The Phonenix House Boat</h3>
-                    <p>Experience premium interiors & comfort</p>
+        <!-- HERITAGE GALLERY GRID -->
+        <div class="heritage-gallery-grid">
+            
+            <!-- Item 1: Tanguar Haor (Featured Large) -->
+            <div class="heritage-card large reveal-gallery">
+                <img src="assets/images/houseboat-gallery/1.webp" alt="Tanguar Haor Wetland" loading="lazy" decoding="async">
+                <div class="heritage-card-overlay">
+                    <span class="heritage-badge haor"><i class="fas fa-water"></i> Haor Adventure</span>
+                    <h3>Tanguar Haor Wetlands</h3>
+                    <p>Sunamganj — A pristine Ramsar site & houseboating heaven with crystal blue waters.</p>
                 </div>
             </div>
 
-            <div class="video-card reveal-gallery">
-                <video controls poster="assets/images/houseboat-gallery/video-thumb2.webp">
-                    <source src="assets/videos/boat2.webm" type="video/mp4">
-                </video>
+            <!-- Item 2: Saint Martin's Island -->
+            <div class="heritage-card reveal-gallery">
+                <img src="assets/images/destination/saintmartin.jpg" alt="Saint Martin Coral Island" loading="lazy" decoding="async">
+                <div class="heritage-card-overlay">
+                    <span class="heritage-badge island"><i class="fas fa-umbrella-beach"></i> Coral Island</span>
+                    <h3>Saint Martin's Island</h3>
+                    <p>Bangladesh's premier tropical coral paradise.</p>
+                </div>
+            </div>
 
-                <div class="video-content">
-                    <h3>Luxury Cabin Tour- Musafir The Phonenix House Boat</h3>
-                    <p>Enjoy the beautiful evening on water</p>
+            <!-- Item 3: Sundarbans Mangrove -->
+            <div class="heritage-card reveal-gallery">
+                <img src="assets/images/destination/sundarban.jpg" alt="Sundarbans Mangrove Forest" loading="lazy" decoding="async">
+                <div class="heritage-card-overlay">
+                    <span class="heritage-badge heritage"><i class="fas fa-tree"></i> UNESCO World Heritage</span>
+                    <h3>Sundarbans Mangrove</h3>
+                    <p>World's largest mangrove forest & Tiger land.</p>
+                </div>
+            </div>
+
+            <!-- Item 4: Sajek Valley -->
+            <div class="heritage-card reveal-gallery">
+                <img src="assets/images/destination/sajek.jpg" alt="Sajek Valley Cloud Paradise" loading="lazy" decoding="async">
+                <div class="heritage-card-overlay">
+                    <span class="heritage-badge hills"><i class="fas fa-cloud-sun"></i> Hill Tracks</span>
+                    <h3>Sajek Valley</h3>
+                    <p>Queen of Hills — Touched by floating clouds.</p>
+                </div>
+            </div>
+
+            <!-- Item 5: Sreemangal Tea Capital -->
+            <div class="heritage-card wide reveal-gallery">
+                <img src="assets/images/destination/sreemangal.jpg" alt="Sreemangal Tea Estates" loading="lazy" decoding="async">
+                <div class="heritage-card-overlay">
+                    <span class="heritage-badge nature"><i class="fas fa-leaf"></i> Tea Estates</span>
+                    <h3>Sreemangal & Sylhet</h3>
+                    <p>Endless rolling green tea gardens & serene natural rainforests.</p>
+                </div>
+            </div>
+
+            <!-- Item 6: Bandarban Peaks -->
+            <div class="heritage-card wide reveal-gallery">
+                <img src="assets/images/destination/bandarban.jpg" alt="Bandarban Peaks & Waterfalls" loading="lazy" decoding="async">
+                <div class="heritage-card-overlay">
+                    <span class="heritage-badge adventure"><i class="fas fa-mountain"></i> Mountain Peaks</span>
+                    <h3>Bandarban & Nilgiri</h3>
+                    <p>Majestic peaks, tribal culture, and natural cascading waterfalls.</p>
+                </div>
+            </div>
+
+            <!-- Item 7: Cox's Bazar Beach -->
+            <div class="heritage-card wide reveal-gallery">
+                <img src="assets/images/destination/cox.jpg" alt="Cox's Bazar Sea Beach" loading="lazy" decoding="async">
+                <div class="heritage-card-overlay">
+                    <span class="heritage-badge beach"><i class="fas fa-sun"></i> Longest Beach</span>
+                    <h3>Cox's Bazar Coastal Bay</h3>
+                    <p>World's longest unbroken natural sandy ocean shoreline (120 km).</p>
+                </div>
+            </div>
+
+            <!-- Item 8: Houseboat Experience -->
+            <div class="heritage-card wide reveal-gallery">
+                <img src="assets/images/houseboat-gallery/5.webp" alt="Musafir Luxury Houseboat" loading="lazy" decoding="async">
+                <div class="heritage-card-overlay">
+                    <span class="heritage-badge cruise"><i class="fas fa-ship"></i> Luxury Cruise</span>
+                    <h3>Musafir Phoenix Cruise</h3>
+                    <p>Premium houseboat journey over calm wetland horizons.</p>
                 </div>
             </div>
 
         </div>
 
     </div>
-
 </section>
+
+<!-- STYLES FOR BANGLADESH HERITAGE & TOURISM GALLERY -->
+<style>
+    .heritage-gallery-section {
+        padding: 80px 0;
+        background: linear-gradient(180deg, #090d16 0%, #0d1527 100%);
+        color: #ffffff;
+        position: relative;
+        overflow: hidden;
+    }
+
+    .gallery-head.reveal-gallery {
+        text-align: center;
+        max-width: 700px;
+        margin: 0 auto 50px auto;
+    }
+
+    .gallery-tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        background: rgba(255, 122, 0, 0.15);
+        color: #ff7a00;
+        border: 1px solid rgba(255, 122, 0, 0.3);
+        padding: 6px 16px;
+        border-radius: 30px;
+        font-size: 12px;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+        margin-bottom: 14px;
+    }
+
+    .gallery-head h2 {
+        font-size: 36px;
+        font-weight: 800;
+        color: #ffffff;
+        letter-spacing: -0.5px;
+        margin-bottom: 14px;
+    }
+
+    .gallery-head h2 span {
+        color: #ff7a00;
+    }
+
+    .gallery-head p {
+        font-size: 15px;
+        color: #94a3b8;
+        line-height: 1.6;
+    }
+
+    .heritage-gallery-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 20px;
+    }
+
+    .heritage-card {
+        position: relative;
+        border-radius: 16px;
+        overflow: hidden;
+        height: 280px;
+        box-shadow: 0 10px 30px rgba(0,0,0,0.35);
+        border: 1px solid rgba(255,255,255,0.08);
+        transition: all 0.4s cubic-bezier(0.25, 0.8, 0.25, 1);
+    }
+
+    .heritage-card.large {
+        grid-column: span 2;
+        grid-row: span 2;
+        height: 580px;
+    }
+
+    .heritage-card.wide {
+        grid-column: span 2;
+        height: 280px;
+    }
+
+    .heritage-card img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        transition: transform 0.6s cubic-bezier(0.25, 0.8, 0.25, 1);
+    }
+
+    .heritage-card:hover img {
+        transform: scale(1.08);
+    }
+
+    .heritage-card-overlay {
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(180deg, rgba(0,0,0,0) 30%, rgba(9, 13, 22, 0.92) 100%);
+        padding: 24px;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        transition: all 0.3s ease;
+    }
+
+    .heritage-card:hover .heritage-card-overlay {
+        background: linear-gradient(180deg, rgba(0,0,0,0.1) 20%, rgba(9, 13, 22, 0.96) 100%);
+    }
+
+    .heritage-badge {
+        align-self: flex-start;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 4px 10px;
+        border-radius: 20px;
+        font-size: 10.5px;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        margin-bottom: 8px;
+    }
+
+    .heritage-badge.haor { background: #0284c7; color: #ffffff; }
+    .heritage-badge.island { background: #0d9488; color: #ffffff; }
+    .heritage-badge.heritage { background: #d97706; color: #ffffff; }
+    .heritage-badge.hills { background: #8b5cf6; color: #ffffff; }
+    .heritage-badge.nature { background: #16a34a; color: #ffffff; }
+    .heritage-badge.adventure { background: #ea580c; color: #ffffff; }
+    .heritage-badge.beach { background: #2563eb; color: #ffffff; }
+    .heritage-badge.cruise { background: #db2777; color: #ffffff; }
+
+    .heritage-card-overlay h3 {
+        margin: 0 0 4px 0;
+        font-size: 20px;
+        font-weight: 800;
+        color: #ffffff;
+    }
+
+    .heritage-card.large .heritage-card-overlay h3 {
+        font-size: 26px;
+    }
+
+    .heritage-card-overlay p {
+        margin: 0;
+        font-size: 13px;
+        color: #cbd5e1;
+        line-height: 1.4;
+    }
+
+    @media (max-width: 991px) {
+        .heritage-gallery-grid {
+            grid-template-columns: repeat(2, 1fr);
+        }
+        .heritage-card.large {
+            grid-column: span 2;
+            height: 380px;
+        }
+    }
+
+    @media (max-width: 576px) {
+        .heritage-gallery-grid {
+            grid-template-columns: 1fr;
+        }
+        .heritage-card, .heritage-card.large, .heritage-card.wide {
+            grid-column: span 1;
+            height: 260px;
+        }
+    }
+</style>
 <!--
 <section class="room-section-index">
     <div class="container">

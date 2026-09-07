@@ -402,9 +402,16 @@ $result = $mysqli->query("
                                 </span>
                             </td>
                             <td>
-                                <span class="badge-status price-badge">
-                                    ৳<?= number_format($row['price']) ?>
+                                <span class="badge-status price-badge" title="Standard Price per person">
+                                    ৳<?= number_format($row['price']) ?> <small style="font-weight: 500; font-size: 10px;">/person</small>
                                 </span>
+                                <?php if(!empty($row['couple_price']) && $row['couple_price'] > 0): ?>
+                                    <div style="margin-top: 4px;">
+                                        <span class="badge-status" style="background: #fef2f2; color: #ef4444; border: 1px solid #fca5a5; font-weight: 800;" title="Couple Package Price">
+                                            <i class="fas fa-heart" style="font-size: 10px;"></i> ৳<?= number_format($row['couple_price']) ?> <small style="font-weight: 500; font-size: 10px;">/couple</small>
+                                        </span>
+                                    </div>
+                                <?php endif; ?>
                             </td>
                             <td>
                                 <div class="actions">

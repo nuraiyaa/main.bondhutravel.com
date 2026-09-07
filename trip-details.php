@@ -189,7 +189,7 @@ if(!$trip){
                 </div>
 
                 <div class="price-header-panel">
-                    <small>Standard Ticket Price</small>
+                    <small>Starting Ticket Price</small>
                     <h3>৳<?= number_format($trip['price']) ?> <span>/ person</span></h3>
                 </div>
 
@@ -197,14 +197,48 @@ if(!$trip){
                     <form id="bookingForm">
                         <input type="hidden" name="trip_id" value="<?php echo $trip['id']; ?>">
                         
+                        <?php if(!empty($trip['couple_price']) && floatval($trip['couple_price']) > 0): ?>
+                            <div class="package-selection-wrapper">
+                                <label class="pkg-select-label"><i class="fas fa-sparkles" style="color: var(--primary);"></i> Choose Package Plan</label>
+                                <div class="package-cards-grid">
+                                    <!-- Standard Package Card -->
+                                    <div class="pkg-card active" id="card_standard" onclick="selectPackageOption('Standard', <?= $trip['price'] ?>, <?= floatval($trip['couple_price']) ?>, <?= $available ?>)">
+                                        <div class="pkg-card-radio"><i class="fas fa-check-circle"></i></div>
+                                        <div class="pkg-card-info">
+                                            <span class="pkg-card-title"><i class="fas fa-user" style="color: var(--secondary);"></i> Standard Pass</span>
+                                            <span class="pkg-card-price">৳<?= number_format($trip['price']) ?> <small>/ person</small></span>
+                                        </div>
+                                    </div>
+
+                                    <!-- Couple Package Card -->
+                                    <div class="pkg-card couple-card" id="card_couple" onclick="selectPackageOption('Couple', <?= $trip['price'] ?>, <?= floatval($trip['couple_price']) ?>, <?= $available ?>)">
+                                        <div class="pkg-badge-tag"><i class="fas fa-heart"></i> 2 Persons</div>
+                                        <div class="pkg-card-radio"><i class="far fa-circle"></i></div>
+                                        <div class="pkg-card-info">
+                                            <span class="pkg-card-title"><i class="fas fa-heart" style="color: #ec4899;"></i> Couple Special</span>
+                                            <span class="pkg-card-price">৳<?= number_format($trip['couple_price']) ?> <small style="display:block; font-size:9.5px; color:#db2777; font-weight:700;">(For 2 Persons / 2 Seats)</small></span>
+                                        </div>
+                                    </div>
+                                </div>
+                                <input type="hidden" name="booking_type" id="booking_type_val" value="Standard">
+                            </div>
+                        <?php else: ?>
+                            <input type="hidden" name="booking_type" id="booking_type_val" value="Standard">
+                        <?php endif; ?>
+
                         <div class="form-input-group">
                             <i class="fas fa-user"></i>
                             <input type="text" name="name" placeholder="Your Full Name" required>
                         </div>
 
                         <div class="form-input-group">
-                            <i class="fas fa-users"></i>
-                            <input type="number" name="persons" id="personsInput" max="<?php echo $available; ?>" min="1" value="1" placeholder="Number of Guests" oninput="calculateTripBookingTotal(<?= $trip['price'] ?>)" required>
+                            <i class="fas fa-users" id="personsInputIcon"></i>
+                            <input type="number" name="persons" id="personsInput" max="<?php echo $available; ?>" min="1" value="1" placeholder="Number of Guests" oninput="calculateTripBookingTotal(<?= $trip['price'] ?>, <?= floatval($trip['couple_price'] ?? 0) ?>, <?= $available ?>)" required>
+                        </div>
+
+                        <!-- Dynamic Couple Notice Box -->
+                        <div id="coupleNoticeBox" style="display: none; font-size: 12px; font-weight: 700; color: #db2777; background: #fce7f3; padding: 8px 12px; border-radius: 10px; border: 1px solid #f472b6; margin-bottom: 15px;">
+                            <i class="fas fa-heart"></i> <span id="coupleNoticeText">Couple Package includes 2 Persons (2 Reserved Seats).</span>
                         </div>
 
                         <div class="form-input-group">
@@ -675,6 +709,164 @@ if(!$trip){
         font-weight: 500;
     }
 
+    /* PACKAGE CARD SELECTOR STYLES */
+    .package-selection-wrapper {
+        margin-bottom: 20px;
+    }
+
+    .pkg-select-label {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11.5px;
+        font-weight: 800;
+        color: var(--slate-600);
+        text-transform: uppercase;
+        letter-spacing: 0.6px;
+        margin-bottom: 12px;
+    }
+
+    /* PREMIUM PACKAGE SELECTION UI */
+    .package-selection-wrapper {
+        margin-bottom: 20px;
+        background: linear-gradient(145deg, #f8fafc, #f1f5f9);
+        padding: 16px;
+        border-radius: var(--radius-md);
+        border: 1px solid var(--slate-200);
+        box-shadow: inset 0 2px 4px rgba(0,0,0,0.02);
+    }
+
+    .pkg-select-label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 12px;
+        font-weight: 800;
+        color: var(--dark);
+        text-transform: uppercase;
+        letter-spacing: 0.8px;
+        margin-bottom: 12px;
+    }
+
+    .package-cards-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+    }
+
+    .pkg-card {
+        position: relative;
+        background: #ffffff;
+        border: 2px solid var(--slate-200);
+        border-radius: 12px;
+        padding: 14px 12px;
+        cursor: pointer;
+        transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        user-select: none;
+        box-shadow: 0 2px 6px rgba(0,0,0,0.03);
+    }
+
+    .pkg-card:hover {
+        border-color: var(--primary);
+        transform: translateY(-3px);
+        box-shadow: 0 8px 20px rgba(255, 122, 0, 0.15);
+    }
+
+    .pkg-card.active {
+        background: linear-gradient(145deg, #ffffff, #fff7ed);
+        border-color: var(--primary);
+        box-shadow: 0 8px 22px rgba(255, 122, 0, 0.22);
+    }
+
+    .pkg-card.couple-card.active {
+        background: linear-gradient(145deg, #ffffff, #fdf2f8);
+        border-color: #ec4899;
+        box-shadow: 0 8px 22px rgba(236, 72, 153, 0.25);
+    }
+
+    .pkg-card-radio {
+        font-size: 18px;
+        color: #cbd5e1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        margin-top: 2px;
+        transition: all 0.25s ease;
+    }
+
+    .pkg-card.active .pkg-card-radio {
+        color: var(--primary);
+        transform: scale(1.15);
+    }
+
+    .pkg-card.couple-card.active .pkg-card-radio {
+        color: #ec4899;
+        transform: scale(1.15);
+    }
+
+    .pkg-card-info {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+    }
+
+    .pkg-card-title {
+        font-size: 13px;
+        font-weight: 800;
+        color: var(--dark);
+        display: flex;
+        align-items: center;
+        gap: 6px;
+    }
+
+    .pkg-card-price {
+        font-size: 15px;
+        font-weight: 800;
+        color: var(--dark);
+        line-height: 1.2;
+    }
+
+    .pkg-card-price small {
+        font-size: 10.5px;
+        color: var(--slate-600);
+        font-weight: 700;
+    }
+
+    .pkg-badge-tag {
+        position: absolute;
+        top: -10px;
+        right: 8px;
+        background: linear-gradient(135deg, #ec4899, #f43f5e);
+        color: #ffffff;
+        font-size: 9px;
+        font-weight: 800;
+        padding: 3px 9px;
+        border-radius: 12px;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        box-shadow: 0 4px 10px rgba(236, 72, 153, 0.35);
+        display: flex;
+        align-items: center;
+        gap: 3px;
+        animation: pulseTag 2s infinite;
+    }
+
+    @keyframes pulseTag {
+        0%, 100% { transform: scale(1); }
+        50% { transform: scale(1.05); }
+    }
+        font-weight: 800;
+        padding: 2px 7px;
+        border-bottom-left-radius: 8px;
+        border-top-right-radius: 10px;
+        text-transform: uppercase;
+        letter-spacing: 0.4px;
+        box-shadow: 0 2px 4px rgba(236, 72, 153, 0.3);
+    }
+
     /* Inputs details */
     .form-input-group {
         display: flex;
@@ -970,10 +1162,82 @@ if(!$trip){
         });
     });
 
-    /* REALTIME CALCULATION */
-    function calculateTripBookingTotal(price) {
-        const persons = parseInt(document.getElementById("personsInput").value) || 1;
-        const total = price * persons;
+    /* PACKAGE CARD SELECTION & REALTIME CALCULATION */
+    function selectPackageOption(type, price, couplePrice, available) {
+        const hiddenInput = document.getElementById("booking_type_val");
+        if(hiddenInput) hiddenInput.value = type;
+
+        const stdCard = document.getElementById("card_standard");
+        const coupleCard = document.getElementById("card_couple");
+        const input = document.getElementById("personsInput");
+
+        if (type === 'Couple') {
+            if(stdCard) {
+                stdCard.classList.remove("active");
+                stdCard.querySelector(".pkg-card-radio").innerHTML = '<i class="far fa-circle"></i>';
+            }
+            if(coupleCard) {
+                coupleCard.classList.add("active");
+                coupleCard.querySelector(".pkg-card-radio").innerHTML = '<i class="fas fa-check-circle"></i>';
+            }
+            if (input) {
+                let val = parseInt(input.value) || 2;
+                if (val < 2) val = 2;
+                if (val % 2 !== 0) val += 1;
+                input.value = val;
+                input.min = 2;
+                input.step = 2;
+            }
+        } else {
+            if(coupleCard) {
+                coupleCard.classList.remove("active");
+                coupleCard.querySelector(".pkg-card-radio").innerHTML = '<i class="far fa-circle"></i>';
+            }
+            if(stdCard) {
+                stdCard.classList.add("active");
+                stdCard.querySelector(".pkg-card-radio").innerHTML = '<i class="fas fa-check-circle"></i>';
+            }
+            if (input) {
+                input.value = 1;
+                input.min = 1;
+                input.step = 1;
+            }
+        }
+
+        calculateTripBookingTotal(price, couplePrice, available);
+    }
+
+    function calculateTripBookingTotal(price, couplePrice = 0, available = 99) {
+        const typeVal = document.getElementById("booking_type_val");
+        const bookingType = typeVal ? typeVal.value : 'Standard';
+        const input = document.getElementById("personsInput");
+        const icon = document.getElementById("personsInputIcon");
+        const noticeBox = document.getElementById("coupleNoticeBox");
+        const noticeText = document.getElementById("coupleNoticeText");
+        let persons = parseInt(input.value) || 1;
+        
+        let total = 0;
+        if (bookingType === 'Couple' && couplePrice > 0) {
+            if (persons < 2) persons = 2;
+            if (persons % 2 !== 0) persons += 1;
+            input.value = persons;
+            input.placeholder = "Number of Persons (e.g. 2, 4, 6)";
+            if(icon) icon.className = "fas fa-heart";
+            if(noticeBox) noticeBox.style.display = "block";
+            
+            const coupleCount = Math.ceil(persons / 2);
+            if(noticeText) noticeText.innerText = persons + " Persons (" + coupleCount + " Couple Package) = 2 Reserved Seats per Couple";
+            
+            const maxPersons = Math.max(2, Math.floor(available / 2) * 2);
+            input.max = maxPersons;
+            total = coupleCount * couplePrice;
+        } else {
+            input.placeholder = "Number of Persons";
+            if(icon) icon.className = "fas fa-users";
+            if(noticeBox) noticeBox.style.display = "none";
+            input.max = available;
+            total = persons * price;
+        }
         document.getElementById("estimatedTotalText").innerText = "৳" + total.toLocaleString();
     }
 

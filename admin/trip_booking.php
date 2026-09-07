@@ -9,6 +9,7 @@ include '../config/config.php';
 /* SCHEMA MIGRATIONS */
 $mysqli->query("ALTER TABLE `trips` ADD COLUMN IF NOT EXISTS `bus_seat_plan` VARCHAR(50) DEFAULT 'standard_2x2'");
 $mysqli->query("ALTER TABLE `trip_bookings` ADD COLUMN IF NOT EXISTS `is_female` TINYINT(1) DEFAULT 0");
+$mysqli->query("ALTER TABLE `trip_bookings` ADD COLUMN IF NOT EXISTS `booking_type` VARCHAR(20) DEFAULT 'Standard'");
 $mysqli->query("
     CREATE TABLE IF NOT EXISTS `trip_booking_payments` (
         `id` INT AUTO_INCREMENT PRIMARY KEY,
@@ -44,6 +45,49 @@ $mysqli->query("UPDATE trip_booking_payments SET received_by = 'Nur Hossan' WHER
 $mysqli->query("UPDATE trip_booking_payments SET received_by = 'Khairul Kobir' WHERE LOWER(received_by) IN ('khairulkobir360', 'khairulkobir360@gmail.com')");
 $mysqli->query("UPDATE trip_booking_payments SET received_by = 'NK Fishing' WHERE LOWER(received_by) IN ('nkfishing.tek', 'nkfishing.tek@gmail.com')");
 
+/* AUTO-SYNC INITIAL ADVANCE PAYMENTS INTO LEDGER */
+$unmigrated_payments = $mysqli->query("
+    SELECT tb.id, tb.advance, tb.payment_method, tb.confirmed_by, tb.created_at
+    FROM trip_bookings tb
+    LEFT JOIN (
+        SELECT booking_id, SUM(amount) as paid_sum 
+        FROM trip_booking_payments 
+        GROUP BY booking_id
+    ) tbp ON tb.id = tbp.booking_id
+    WHERE tb.advance > 0 AND (tbp.paid_sum IS NULL OR tbp.paid_sum = 0)
+");
+if ($unmigrated_payments && $unmigrated_payments->num_rows > 0) {
+    while ($ub = $unmigrated_payments->fetch_assoc()) {
+        $ub_id = intval($ub['id']);
+        $ub_adv = floatval($ub['advance']);
+        $ub_method = !empty($ub['payment_method']) ? $mysqli->real_escape_string($ub['payment_method']) : 'Cash';
+        $ub_by = !empty($ub['confirmed_by']) ? $mysqli->real_escape_string($ub['confirmed_by']) : 'Admin';
+        $ub_date = !empty($ub['created_at']) ? $ub['created_at'] : date('Y-m-d H:i:s');
+        
+        $mysqli->query("
+            INSERT INTO trip_booking_payments (booking_id, amount, payment_method, received_by, note, created_at)
+            VALUES ($ub_id, $ub_adv, '$ub_method', '$ub_by', 'Initial Booking Advance', '$ub_date')
+        ");
+    }
+}
+
+/* RE-SYNC ALL BOOKING ADVANCE & DUE SUMS FROM PAYMENTS LEDGER */
+$mysqli->query("
+    UPDATE trip_bookings tb
+    INNER JOIN (
+        SELECT booking_id, SUM(amount) as paid_sum 
+        FROM trip_booking_payments 
+        GROUP BY booking_id
+    ) tbp ON tb.id = tbp.booking_id
+    SET tb.advance = tbp.paid_sum,
+        tb.due = GREATEST(0, (
+            CASE 
+                WHEN tb.booking_type = 'Couple' THEN (CEIL(tb.persons / 2) * (SELECT COALESCE(couple_price, price) FROM trips WHERE id = tb.trip_id))
+                ELSE (tb.persons * (SELECT price FROM trips WHERE id = tb.trip_id))
+            END
+        ) - tbp.paid_sum - COALESCE(tb.discount, 0))
+");
+
 $success_msg = $_SESSION['booking_success'] ?? "";
 $error_msg = $_SESSION['booking_error'] ?? "";
 unset($_SESSION['booking_success'], $_SESSION['booking_error']);
@@ -60,16 +104,43 @@ if(isset($_POST['approve_submit'])){
 
     /* GET BOOKING */
     $booking = $mysqli->query("
-        SELECT tb.*, t.price, t.title
+        SELECT tb.*, t.price, t.couple_price, t.title
         FROM trip_bookings tb
         LEFT JOIN trips t ON tb.trip_id=t.id
         WHERE tb.id=$id
     ")->fetch_assoc();
 
     if ($booking) {
-        $total = $booking['persons'] * $booking['price'];
+        $is_couple = (($booking['booking_type'] ?? '') === 'Couple' && floatval($booking['couple_price'] ?? 0) > 0);
+        $total = $is_couple ? (ceil($booking['persons'] / 2) * floatval($booking['couple_price'])) : ($booking['persons'] * floatval($booking['price']));
         $confirmed_by = $current_admin_name; // Store full admin name instead of email
-        $due = $total - $advance - $discount;
+        
+        /* LOG INITIAL ADVANCE IN PAYMENTS TABLE IF NOT YET RECORDED */
+        $chk_pay_count = $mysqli->query("SELECT COUNT(*) as cnt FROM trip_booking_payments WHERE booking_id=$id")->fetch_assoc()['cnt'] ?? 0;
+        
+        if ($chk_pay_count == 0 && $advance > 0) {
+            $mysqli->query("
+                INSERT INTO trip_booking_payments (booking_id, amount, payment_method, received_by, note)
+                VALUES ($id, $advance, '$payment_method', '$confirmed_by', 'Initial Booking Advance')
+            ");
+        } else if ($chk_pay_count == 1 && $advance > 0) {
+            // Only initial advance payment exists so far, safe to update amount
+            $chk_pay = $mysqli->query("SELECT id FROM trip_booking_payments WHERE booking_id=$id AND note='Initial Booking Advance'")->fetch_assoc();
+            if ($chk_pay) {
+                $p_id = intval($chk_pay['id']);
+                $mysqli->query("
+                    UPDATE trip_booking_payments 
+                    SET amount=$advance, payment_method='$payment_method', received_by='$confirmed_by'
+                    WHERE id=$p_id
+                ");
+            }
+        }
+
+        // Recalculate total payments from ledger
+        $sum_res = $mysqli->query("SELECT SUM(amount) as total FROM trip_booking_payments WHERE booking_id = $id")->fetch_assoc();
+        $total_advance = floatval($sum_res['total'] ?? $advance);
+
+        $due = $total - $total_advance - $discount;
         if($due < 0){
             $due = 0;
         }
@@ -79,7 +150,7 @@ if(isset($_POST['approve_submit'])){
             UPDATE trip_bookings
             SET
                 status='Approved',
-                advance='$advance',
+                advance='$total_advance',
                 discount='$discount',
                 due='$due',
                 payment_method='$payment_method',
@@ -113,6 +184,10 @@ if(isset($_POST['create_booking_submit'])){
     $persons = intval($_POST['persons']);
     $seat_number = $mysqli->real_escape_string(trim($_POST['seat_number'] ?? ''));
     $is_female = intval($_POST['is_female'] ?? 0);
+    $booking_type = $mysqli->real_escape_string($_POST['booking_type'] ?? 'Standard');
+    if(!in_array($booking_type, ['Standard', 'Couple'])) {
+        $booking_type = 'Standard';
+    }
     $advance = floatval($_POST['advance'] ?? 0);
     $discount = floatval($_POST['discount'] ?? 0);
     $payment_method = $mysqli->real_escape_string($_POST['payment_method']);
@@ -132,10 +207,24 @@ if(isset($_POST['create_booking_submit'])){
         $booked_seats = $booked['total'] ?? 0;
         $available_seats = $trip['total_seats'] - $booked_seats;
 
-        if ($persons > $available_seats) {
-            $_SESSION['booking_error'] = "Not enough seats available! Remaining: " . $available_seats;
+        $is_couple = ($booking_type === 'Couple' && floatval($trip['couple_price'] ?? 0) > 0);
+        if ($is_couple) {
+            if ($persons < 2) {
+                $required_seats = 2;
+            } else {
+                if ($persons % 2 !== 0) $persons += 1;
+                $required_seats = $persons;
+            }
+            $couples_count = ceil($required_seats / 2);
+            $total = $couples_count * floatval($trip['couple_price']);
         } else {
-            $total = $persons * $trip['price'];
+            $required_seats = $persons;
+            $total = $persons * floatval($trip['price']);
+        }
+
+        if ($required_seats > $available_seats) {
+            $_SESSION['booking_error'] = "Not enough seats available! Required: " . $required_seats . ", Remaining: " . $available_seats;
+        } else {
             $due = $total - $advance - $discount;
             if ($due < 0) {
                 $due = 0;
@@ -146,12 +235,20 @@ if(isset($_POST['create_booking_submit'])){
             /* INSERT */
             $insert = $mysqli->query("
                 INSERT INTO trip_bookings 
-                (trip_id, name, persons, mobile, status, advance, discount, due, payment_method, confirmed_by, note, seat_number, is_female)
+                (trip_id, name, persons, mobile, status, advance, discount, due, payment_method, confirmed_by, note, seat_number, is_female, booking_type)
                 VALUES 
-                ($trip_id, '$name', $persons, '$mobile', '$status', $advance, $discount, $due, '$payment_method', $confirmed_by_val, '$note', '$seat_number', $is_female)
+                ($trip_id, '$name', $required_seats, '$mobile', '$status', $advance, $discount, $due, '$payment_method', $confirmed_by_val, '$note', '$seat_number', $is_female, '$booking_type')
             ");
 
             if ($insert) {
+                $new_b_id = $mysqli->insert_id;
+                if ($advance > 0 && $new_b_id > 0) {
+                    $rec_by = !empty($confirmed_by) ? $confirmed_by : $current_admin_name;
+                    $mysqli->query("
+                        INSERT INTO trip_booking_payments (booking_id, amount, payment_method, received_by, note)
+                        VALUES ($new_b_id, $advance, '$payment_method', '$rec_by', 'Initial Booking Advance')
+                    ");
+                }
                 $_SESSION['booking_success'] = "Booking created successfully!";
             } else {
                 $_SESSION['booking_error'] = "Database error: " . $mysqli->error;
@@ -198,13 +295,25 @@ if(isset($_POST['add_partial_payment_submit'])){
     $received_by = $current_admin_name; // Store full admin name instead of email
 
     $booking = $mysqli->query("
-        SELECT tb.*, t.price 
+        SELECT tb.*, t.price, t.couple_price 
         FROM trip_bookings tb 
         LEFT JOIN trips t ON tb.trip_id = t.id 
         WHERE tb.id = $booking_id
     ")->fetch_assoc();
 
     if ($booking && $amount > 0) {
+        // Check if initial advance exists in trip_booking_payments, if missing, record it FIRST
+        $existing_payments = $mysqli->query("SELECT COUNT(*) as cnt FROM trip_booking_payments WHERE booking_id = $booking_id")->fetch_assoc()['cnt'] ?? 0;
+        $existing_adv = floatval($booking['advance']);
+        if ($existing_payments == 0 && $existing_adv > 0) {
+            $prev_by = !empty($booking['confirmed_by']) ? $mysqli->real_escape_string($booking['confirmed_by']) : $received_by;
+            $prev_method = !empty($booking['payment_method']) ? $mysqli->real_escape_string($booking['payment_method']) : 'Cash';
+            $mysqli->query("
+                INSERT INTO trip_booking_payments (booking_id, amount, payment_method, received_by, note)
+                VALUES ($booking_id, $existing_adv, '$prev_method', '$prev_by', 'Initial Booking Advance')
+            ");
+        }
+
         // Insert partial payment installment
         $mysqli->query("
             INSERT INTO trip_booking_payments (booking_id, amount, payment_method, received_by, note)
@@ -215,7 +324,8 @@ if(isset($_POST['add_partial_payment_submit'])){
         $sum_res = $mysqli->query("SELECT SUM(amount) as total FROM trip_booking_payments WHERE booking_id = $booking_id")->fetch_assoc();
         $total_advance = floatval($sum_res['total'] ?? 0);
 
-        $package_total = floatval($booking['persons'] * $booking['price']);
+        $is_couple = (($booking['booking_type'] ?? '') === 'Couple' && floatval($booking['couple_price'] ?? 0) > 0);
+        $package_total = floatval($is_couple ? (ceil($booking['persons'] / 2) * floatval($booking['couple_price'])) : ($booking['persons'] * floatval($booking['price'])));
         $discount = floatval($booking['discount']);
         $new_due = $package_total - $total_advance - $discount;
         if ($new_due < 0) $new_due = 0;
@@ -261,11 +371,12 @@ if(isset($_POST['edit_partial_payment_submit'])){
         ");
 
         // Recalculate advance & due for booking
-        $b_info = $mysqli->query("SELECT tb.*, t.price FROM trip_bookings tb LEFT JOIN trips t ON tb.trip_id = t.id WHERE tb.id = $b_id")->fetch_assoc();
+        $b_info = $mysqli->query("SELECT tb.*, t.price, t.couple_price FROM trip_bookings tb LEFT JOIN trips t ON tb.trip_id = t.id WHERE tb.id = $b_id")->fetch_assoc();
         if ($b_info) {
             $sum_res = $mysqli->query("SELECT SUM(amount) as total FROM trip_booking_payments WHERE booking_id = $b_id")->fetch_assoc();
             $total_advance = floatval($sum_res['total'] ?? 0);
-            $package_total = floatval($b_info['persons'] * $b_info['price']);
+            $is_couple = (($b_info['booking_type'] ?? '') === 'Couple' && floatval($b_info['couple_price'] ?? 0) > 0);
+            $package_total = floatval($is_couple ? (ceil($b_info['persons'] / 2) * floatval($b_info['couple_price'])) : ($b_info['persons'] * floatval($b_info['price'])));
             $discount = floatval($b_info['discount']);
             $new_due = $package_total - $total_advance - $discount;
             if ($new_due < 0) $new_due = 0;
@@ -296,11 +407,12 @@ if(isset($_GET['action']) && $_GET['action'] == 'delete_payment' && isset($_GET[
         $mysqli->query("DELETE FROM trip_booking_payments WHERE id = $p_id");
 
         // Recalculate advance & due for booking
-        $b_info = $mysqli->query("SELECT tb.*, t.price FROM trip_bookings tb LEFT JOIN trips t ON tb.trip_id = t.id WHERE tb.id = $b_id")->fetch_assoc();
+        $b_info = $mysqli->query("SELECT tb.*, t.price, t.couple_price FROM trip_bookings tb LEFT JOIN trips t ON tb.trip_id = t.id WHERE tb.id = $b_id")->fetch_assoc();
         if ($b_info) {
             $sum_res = $mysqli->query("SELECT SUM(amount) as total FROM trip_booking_payments WHERE booking_id = $b_id")->fetch_assoc();
             $total_advance = floatval($sum_res['total'] ?? 0);
-            $package_total = floatval($b_info['persons'] * $b_info['price']);
+            $is_couple = (($b_info['booking_type'] ?? '') === 'Couple' && floatval($b_info['couple_price'] ?? 0) > 0);
+            $package_total = floatval($is_couple ? (ceil($b_info['persons'] / 2) * floatval($b_info['couple_price'])) : ($b_info['persons'] * floatval($b_info['price'])));
             $discount = floatval($b_info['discount']);
             $new_due = $package_total - $total_advance - $discount;
             if ($new_due < 0) $new_due = 0;
@@ -417,7 +529,7 @@ $expense_where = ($trip_filter > 0) ? "WHERE trip_id = $trip_filter" : "";
 
 /* BOOKING LIST QUERY */
 $query = "
-    SELECT tb.*, t.title, t.price
+    SELECT tb.*, t.title, t.price, t.couple_price
     FROM trip_bookings tb
     LEFT JOIN trips t ON tb.trip_id = t.id
     $booking_where
@@ -433,9 +545,14 @@ $rejected = $mysqli->query("SELECT COUNT(*) as total FROM trip_bookings WHERE st
 $refunded = $mysqli->query("SELECT COUNT(*) as total FROM trip_bookings WHERE status='Refunded' " . ($trip_filter > 0 ? "AND trip_id = $trip_filter" : ""))->fetch_assoc()['total'] ?? 0;
 
 /* FINANCIAL STATS (Dynamic by Trip Event Filter) */
-// Total Booking Money: Sum of total money (persons * price) for Approved bookings
+// Total Booking Money: Sum of total money for Approved bookings (supporting Couple package)
 $total_booking_money = $mysqli->query("
-    SELECT SUM(tb.persons * t.price) as total 
+    SELECT SUM(
+        CASE 
+            WHEN tb.booking_type = 'Couple' AND t.couple_price > 0 THEN CEIL(tb.persons / 2) * t.couple_price
+            ELSE tb.persons * t.price
+        END
+    ) as total 
     FROM trip_bookings tb 
     LEFT JOIN trips t ON tb.trip_id = t.id 
     WHERE tb.status = 'Approved' " . ($trip_filter > 0 ? "AND tb.trip_id = $trip_filter" : "")
@@ -1578,7 +1695,8 @@ while($p_row = $p_res->fetch_assoc()) {
                         $sl = 1;
                         if ($result && $result->num_rows > 0):
                             while($row = $result->fetch_assoc()):
-                                $totalPrice = $row['persons'] * $row['price'];
+                                $isCouple = (($row['booking_type'] ?? '') === 'Couple' && !empty($row['couple_price']) && floatval($row['couple_price']) > 0);
+                                $totalPrice = $isCouple ? (ceil($row['persons'] / 2) * floatval($row['couple_price'])) : ($row['persons'] * floatval($row['price']));
                                 $firstLetter = strtoupper(substr($row['name'] ?? 'C', 0, 1));
                         ?>
                         <tr>
@@ -1589,8 +1707,20 @@ while($p_row = $p_res->fetch_assoc()) {
                                     <strong style="color: var(--dark);"><?= htmlspecialchars($row['name']) ?></strong>
                                 </div>
                             </td>
-                            <td><?= htmlspecialchars($row['title'] ?? 'N/A') ?></td>
-                            <td style="font-weight: 700; color: var(--slate-700);"><?= htmlspecialchars($row['persons']) ?></td>
+                            <td>
+                                <?= htmlspecialchars($row['title'] ?? 'N/A') ?>
+                                <?php if($isCouple): ?>
+                                    <br><span style="font-size: 11px; font-weight: 700; color: #db2777; background: #fce7f3; padding: 2px 8px; border-radius: 12px; display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; border: 1px solid #f472b6;">
+                                        <i class="fas fa-heart"></i> Couple Package
+                                    </span>
+                                <?php endif; ?>
+                            </td>
+                            <td style="font-weight: 700; color: var(--slate-700);">
+                                <?= htmlspecialchars($row['persons']) ?>
+                                <?php if($isCouple): ?>
+                                    <small style="display: block; color: #db2777; font-weight: 700; font-size: 11px;">(<?= ceil($row['persons'] / 2) ?> Couple)</small>
+                                <?php endif; ?>
+                            </td>
                             <td style="font-weight: 700; color: var(--primary);"><?= !empty($row['seat_number']) ? htmlspecialchars($row['seat_number']) : '-' ?></td>
                             <td><?= htmlspecialchars($row['mobile']) ?></td>
                             <td style="font-weight: 700; color: var(--dark);">৳<?= number_format($totalPrice) ?></td>
@@ -1632,7 +1762,7 @@ while($p_row = $p_res->fetch_assoc()) {
                                 <div class="actions">
                                     <?php if($row['status'] == 'Pending'): ?>
                                         <button type="button" class="btn-action-small btn-approve" 
-                                                onclick="openApproveModal(<?= $row['id'] ?>, <?= $totalPrice ?>, <?= $row['trip_id'] ?>, '<?= htmlspecialchars($row['seat_number'] ?? '', ENT_QUOTES) ?>', <?= intval($row['is_female'] ?? 0) ?>)">
+                                                onclick="openApproveModal(<?= $row['id'] ?>, <?= $totalPrice ?>, <?= $row['trip_id'] ?>, '<?= htmlspecialchars($row['seat_number'] ?? '', ENT_QUOTES) ?>', <?= intval($row['is_female'] ?? 0) ?>, <?= floatval($row['advance']) ?>, <?= floatval($row['due']) ?>)">
                                             <i class="fas fa-check"></i> Approve
                                         </button>
                                         <a href="?action=reject&id=<?= $row['id'] ?>" class="btn-action-small btn-reject" 
@@ -1921,7 +2051,7 @@ while($p_row = $p_res->fetch_assoc()) {
                         <option value="">Select Package</option>
                         <?php
                         // Fetch available trips
-                        $trips_list = $mysqli->query("SELECT id, title, price, total_seats FROM trips ORDER BY id DESC");
+                        $trips_list = $mysqli->query("SELECT id, title, price, couple_price, total_seats FROM trips ORDER BY id DESC");
                         while($tr = $trips_list->fetch_assoc()):
                             // Check seats
                             $bk = $mysqli->query("SELECT SUM(persons) as total FROM trip_bookings WHERE trip_id={$tr['id']} AND status='Approved'")->fetch_assoc();
@@ -1929,10 +2059,18 @@ while($p_row = $p_res->fetch_assoc()) {
                             $av_seats = $tr['total_seats'] - $bk_seats;
                             if($av_seats < 0) $av_seats = 0;
                         ?>
-                            <option value="<?= $tr['id'] ?>" data-price="<?= $tr['price'] ?>" data-available="<?= $av_seats ?>">
-                                <?= htmlspecialchars($tr['title']) ?> (৳<?= number_format($tr['price']) ?>) - <?= $av_seats ?> Seats Left
+                            <option value="<?= $tr['id'] ?>" data-price="<?= $tr['price'] ?>" data-couple-price="<?= $tr['couple_price'] ?? 0 ?>" data-available="<?= $av_seats ?>">
+                                <?= htmlspecialchars($tr['title']) ?> (৳<?= number_format($tr['price']) ?> <?= !empty($tr['couple_price']) && floatval($tr['couple_price']) > 0 ? '| Couple: ৳' . number_format($tr['couple_price']) : '' ?>) - <?= $av_seats ?> Seats Left
                             </option>
                         <?php endwhile; ?>
+                    </select>
+                </div>
+
+                <div class="form-group" id="create_booking_type_group">
+                    <label for="create_booking_type">Booking Package Type *</label>
+                    <select name="booking_type" id="create_booking_type" class="form-control" onchange="calculateCreateTotal()">
+                        <option value="Standard">Standard Package (Per Person)</option>
+                        <option value="Couple">Couple Package 💕 (2 Persons / 2 Seats Included)</option>
                     </select>
                 </div>
 
@@ -2602,14 +2740,14 @@ while($p_row = $p_res->fetch_assoc()) {
         }
 
         /* MODAL OPEN/CLOSE CONTROLS */
-        function openApproveModal(id, total, tripId, seatNumber = '', isFemale = 0) {
+        function openApproveModal(id, total, tripId, seatNumber = '', isFemale = 0, advancePaid = 0, dueAmount = 0) {
             document.getElementById('approveModal').style.display = 'flex';
             document.getElementById('booking_id').value = id;
             document.getElementById('booking_trip_id').value = tripId;
             document.getElementById('total_price').value = total;
-            document.getElementById('advance').value = '';
+            document.getElementById('advance').value = advancePaid > 0 ? advancePaid : '';
             document.getElementById('discountInput').value = '0';
-            document.getElementById('due').value = total;
+            document.getElementById('due').value = dueAmount > 0 ? dueAmount : total;
             document.getElementById('seat_number').value = seatNumber;
             document.getElementById('approve_is_female').checked = (parseInt(isFemale) === 1);
 
@@ -2693,19 +2831,38 @@ while($p_row = $p_res->fetch_assoc()) {
             }
 
             const price = parseFloat(selectedOption.getAttribute('data-price')) || 0;
+            const couplePrice = parseFloat(selectedOption.getAttribute('data-couple-price')) || 0;
             const available = parseInt(selectedOption.getAttribute('data-available')) || 0;
-            const persons = parseInt(document.getElementById('create_persons').value) || 1;
+            const bookingType = document.getElementById('create_booking_type')?.value || 'Standard';
+            const quantity = parseInt(document.getElementById('create_persons').value) || 1;
             const advance = parseFloat(document.getElementById('create_advance').value) || 0;
             const discount = parseFloat(document.getElementById('create_discount').value) || 0;
 
-            // Warn if persons > available
-            if (persons > available) {
+            const label = document.querySelector('label[for="create_persons"]');
+            let requiredSeats = quantity;
+            let total = 0;
+
+            if (bookingType === 'Couple' && couplePrice > 0) {
+                if(label) label.innerText = "Number of Persons (Seats) *";
+                if (quantity < 2) quantity = 2;
+                if (quantity % 2 !== 0) quantity += 1;
+                document.getElementById('create_persons').value = quantity;
+                requiredSeats = quantity;
+                const coupleCount = Math.ceil(quantity / 2);
+                total = coupleCount * couplePrice;
+            } else {
+                if(label) label.innerText = "Number of Persons *";
+                requiredSeats = quantity;
+                total = quantity * price;
+            }
+
+            // Warn if requiredSeats > available
+            if (requiredSeats > available) {
                 document.getElementById('create_persons').style.borderColor = 'var(--danger)';
             } else {
                 document.getElementById('create_persons').style.borderColor = 'var(--slate-200)';
             }
 
-            const total = price * persons;
             let due = total - advance - discount;
             if (due < 0) {
                 due = 0;

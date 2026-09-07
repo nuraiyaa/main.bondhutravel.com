@@ -2,8 +2,9 @@
 session_start();
 include '../config/config.php';
 
-/* ENSURE COLUMN EXISTS */
+/* ENSURE COLUMNS EXIST */
 $mysqli->query("ALTER TABLE `trips` ADD COLUMN IF NOT EXISTS `bus_seat_plan` VARCHAR(50) DEFAULT 'standard_2x2'");
+$mysqli->query("ALTER TABLE `trips` ADD COLUMN IF NOT EXISTS `couple_price` DECIMAL(10,2) DEFAULT 0");
 
 if(isset($_POST['submit'])){
 
@@ -13,7 +14,8 @@ if(isset($_POST['submit'])){
     $total_seats = $_POST['total_seats'];
     $bus_seat_plan = $_POST['bus_seat_plan'] ?? 'standard_2x2';
     $location = $_POST['location'];
-    $price = $_POST['price'];
+    $price = floatval($_POST['price'] ?? 0);
+    $couple_price = floatval($_POST['couple_price'] ?? 0);
     $group_size = $_POST['group_size'];
     $transport = $_POST['transport'];
     $arrival = $_POST['arrival_from'];
@@ -43,6 +45,7 @@ if(isset($_POST['submit'])){
             bus_seat_plan,
             location,
             price,
+            couple_price,
             group_size,
             transport,
             arrival_from,
@@ -64,6 +67,7 @@ if(isset($_POST['submit'])){
             '$bus_seat_plan',
             '$location',
             '$price',
+            '$couple_price',
             '$group_size',
             '$transport',
             '$arrival',
@@ -388,15 +392,32 @@ button:hover{
 
                 <!-- PRICE -->
                 <div class="input-group">
-                    <label>Trip Price</label>
+                    <label>Standard Price (Per Person) (৳)</label>
 
                     <div class="input-icon">
                         <i class="fa-solid fa-bangladeshi-taka-sign"></i>
 
                         <input
                         type="number"
+                        step="0.01"
                         name="price"
-                        placeholder="5000">
+                        placeholder="e.g. 5000"
+                        required>
+                    </div>
+                </div>
+
+                <!-- COUPLE PRICE -->
+                <div class="input-group">
+                    <label>Couple Package Price (৳)</label>
+
+                    <div class="input-icon">
+                        <i class="fa-solid fa-heart" style="color: #ef4444;"></i>
+
+                        <input
+                        type="number"
+                        step="0.01"
+                        name="couple_price"
+                        placeholder="e.g. 9500 (Optional)">
                     </div>
                 </div>
 
