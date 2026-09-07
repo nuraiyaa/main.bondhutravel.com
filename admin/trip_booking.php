@@ -132,6 +132,29 @@ if(isset($_POST['create_booking_submit'])){
     exit;
 }
 
+/* UPDATE / EDIT SEAT FOR EXISTING BOOKING */
+if(isset($_POST['update_seat_submit'])){
+    $booking_id = intval($_POST['edit_seat_booking_id']);
+    $seat_number = trim($mysqli->real_escape_string($_POST['seat_number'] ?? ''));
+    $is_female = intval($_POST['is_female'] ?? 0);
+
+    $booking = $mysqli->query("SELECT id, name, trip_id FROM trip_bookings WHERE id=$booking_id")->fetch_assoc();
+    if($booking) {
+        $mysqli->query("
+            UPDATE trip_bookings 
+            SET seat_number='$seat_number', is_female='$is_female' 
+            WHERE id=$booking_id
+        ");
+        $_SESSION['booking_success'] = "Seat updated successfully for " . htmlspecialchars($booking['name']) . "! New Seat(s): " . ($seat_number ? $seat_number : "N/A");
+    } else {
+        $_SESSION['booking_error'] = "Booking not found.";
+    }
+
+    $trip_redirect = intval($_GET['trip_id'] ?? 0);
+    header("Location: trip_booking.php" . ($trip_redirect > 0 ? "?trip_id=$trip_redirect" : ""));
+    exit;
+}
+
 /* REFUND TRIP BOOKING */
 if(isset($_POST['refund_submit'])){
     $booking_id = intval($_POST['refund_booking_id']);
@@ -1381,6 +1404,10 @@ while($tr_item = $all_trips_res->fetch_assoc()) {
                                             Reject
                                         </a>
                                     <?php elseif($row['status'] == 'Approved'): ?>
+                                        <button type="button" class="btn-action-small" style="background: #3b82f6; color: #ffffff;" 
+                                                onclick="openEditSeatModal(<?= $row['id'] ?>, <?= $row['trip_id'] ?>, '<?= htmlspecialchars($row['name'], ENT_QUOTES) ?>', '<?= htmlspecialchars($row['seat_number'] ?? '', ENT_QUOTES) ?>', <?= intval($row['is_female'] ?? 0) ?>)">
+                                            <i class="fas fa-chair"></i> Edit Seat
+                                        </button>
                                         <button type="button" class="btn-action-small btn-refund" 
                                                 onclick="openRefundModal(<?= $row['id'] ?>, <?= $row['advance'] ?>)">
                                             Refund
@@ -1789,6 +1816,44 @@ while($tr_item = $all_trips_res->fetch_assoc()) {
         </div>
     </div>
 
+    <!-- 4. EDIT SEAT MODAL -->
+    <div class="modal-overlay" id="editSeatModal">
+        <div class="modal-wrapper" style="max-width: 480px;">
+            <h3><i class="fas fa-chair" style="color: #3b82f6;"></i> Change / Edit Seat Assignment</h3>
+            <form method="POST">
+                <input type="hidden" name="edit_seat_booking_id" id="edit_seat_booking_id">
+
+                <div class="form-group">
+                    <label>Customer Name</label>
+                    <input type="text" id="edit_seat_customer_name" class="form-control" readonly style="font-weight: 700; background: #f1f5f9; color: var(--dark);">
+                </div>
+
+                <!-- 3D BUS SEAT PLAN SIMULATION -->
+                <div class="form-group">
+                    <label><i class="fas fa-bus" style="color: var(--primary);"></i> 3D Bus Seat Selection</label>
+                    <div id="edit_bus_container" class="bus-simulation-container"></div>
+                </div>
+
+                <div class="form-group">
+                    <label for="edit_seat_number">Selected Seat Number(s)</label>
+                    <input type="text" name="seat_number" id="edit_seat_number" class="form-control" placeholder="Click available seats on 3D Plan" readonly style="font-weight: 700; color: var(--primary); background: #ffffff;">
+                </div>
+
+                <div class="form-group" style="margin-bottom: 16px;">
+                    <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; font-size: 13px; font-weight: 700; color: #db2777; background: #fce7f3; padding: 8px 12px; border-radius: 8px;">
+                        <input type="checkbox" name="is_female" id="edit_is_female" value="1" style="width: 16px; height: 16px; accent-color: #ec4899;">
+                        <span>🩷 Mark as Female Passenger Booking</span>
+                    </label>
+                </div>
+
+                <div class="modal-actions-footer">
+                    <button type="button" class="btn-cancel-modal" onclick="closeModal('editSeatModal')">Cancel</button>
+                    <button type="submit" name="update_seat_submit" class="btn-confirm-modal" style="background: linear-gradient(135deg, #3b82f6, #1d4ed8);">Save Seat Changes</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- 4. INVOICE MODAL -->
     <div class="invoice-modal-overlay" id="invoiceModal">
         <div class="invoice-container" id="invoicePrintArea">
@@ -1908,6 +1973,7 @@ while($tr_item = $all_trips_res->fetch_assoc()) {
             let selectedSeats = (currentInput?.value || '').split(',').map(s => s.trim()).filter(Boolean);
 
             const rowsCount = Math.max(1, Math.ceil((totalSeats - 5) / 4));
+            const rowLetters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P'];
 
             function createSeatElement(seatCode) {
                 const seatBox = document.createElement('div');
@@ -1944,13 +2010,8 @@ while($tr_item = $all_trips_res->fetch_assoc()) {
                             seatBox.classList.add('selected');
                         }
 
-                        // Sort seats logically (1A, 1B, 2A...)
-                        selectedSeats.sort((a, b) => {
-                            const numA = parseInt(a);
-                            const numB = parseInt(b);
-                            if (numA !== numB) return numA - numB;
-                            return a.localeCompare(b);
-                        });
+                        // Sort seats naturally (A1, A2, A3, A4, B1...)
+                        selectedSeats.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
 
                         const updatedVal = selectedSeats.join(', ');
                         if (currentInput) currentInput.value = updatedVal;
@@ -1969,17 +2030,18 @@ while($tr_item = $all_trips_res->fetch_assoc()) {
                 return seatBox;
             }
 
-            // Render Rows 1 to N (2x2 or 2x1 for Business)
-            const rightSideCols = (tripData.layout === 'business' || tripData.layout === 'executive_2x1') ? ['D'] : ['D', 'E'];
+            // Render Rows A to Row N (A1, A2 | A3, A4 format)
+            const isBusinessLayout = (tripData.layout === 'business' || tripData.layout === 'executive_2x1');
 
             for (let r = 1; r <= rowsCount; r++) {
+                const rLetter = rowLetters[r - 1] || ('R' + r);
                 const rowDiv = document.createElement('div');
                 rowDiv.className = 'bus-row';
 
                 const sideLeft = document.createElement('div');
                 sideLeft.className = 'bus-side-left';
-                ['A', 'B'].forEach(col => {
-                    sideLeft.appendChild(createSeatElement(`${r}${col}`));
+                [`${rLetter}1`, `${rLetter}2`].forEach(code => {
+                    sideLeft.appendChild(createSeatElement(code));
                 });
 
                 const aisle = document.createElement('div');
@@ -1988,8 +2050,9 @@ while($tr_item = $all_trips_res->fetch_assoc()) {
 
                 const sideRight = document.createElement('div');
                 sideRight.className = 'bus-side-right';
-                rightSideCols.forEach(col => {
-                    sideRight.appendChild(createSeatElement(`${r}${col}`));
+                const rightCodes = isBusinessLayout ? [`${rLetter}3`] : [`${rLetter}3`, `${rLetter}4`];
+                rightCodes.forEach(code => {
+                    sideRight.appendChild(createSeatElement(code));
                 });
 
                 rowDiv.appendChild(sideLeft);
@@ -1998,8 +2061,8 @@ while($tr_item = $all_trips_res->fetch_assoc()) {
                 grid.appendChild(rowDiv);
             }
 
-            // Render Back Row (e.g. Row 11: A, B, C, D, E)
-            const backRowIndex = rowsCount + 1;
+            // Render Back Row (e.g. Row J: J1, J2, J3, J4, J5)
+            const backLetter = rowLetters[rowsCount] || 'J';
             const backRowDiv = document.createElement('div');
             backRowDiv.className = 'bus-row';
 
@@ -2009,8 +2072,8 @@ while($tr_item = $all_trips_res->fetch_assoc()) {
             backContainer.style.width = '100%';
             backContainer.style.justifyContent = 'space-between';
 
-            ['A', 'B', 'C', 'D', 'E'].forEach(col => {
-                backContainer.appendChild(createSeatElement(`${backRowIndex}${col}`));
+            [1, 2, 3, 4, 5].forEach(num => {
+                backContainer.appendChild(createSeatElement(`${backLetter}${num}`));
             });
 
             backRowDiv.appendChild(backContainer);
@@ -2043,6 +2106,17 @@ while($tr_item = $all_trips_res->fetch_assoc()) {
 
             // Render 3D Bus Seats
             renderBusSeatSimulation('approve_bus_container', tripId, 'seat_number', id, false);
+        }
+
+        function openEditSeatModal(id, tripId, customerName, seatNumber = '', isFemale = 0) {
+            document.getElementById('editSeatModal').style.display = 'flex';
+            document.getElementById('edit_seat_booking_id').value = id;
+            document.getElementById('edit_seat_customer_name').value = customerName;
+            document.getElementById('edit_seat_number').value = seatNumber;
+            document.getElementById('edit_is_female').checked = (parseInt(isFemale) === 1);
+
+            // Render 3D Bus Seats for this booking (passing currentBookingId = id so own seats are selectable)
+            renderBusSeatSimulation('edit_bus_container', tripId, 'edit_seat_number', id, false);
         }
 
         function openCreateBookingModal() {
@@ -2173,12 +2247,14 @@ while($tr_item = $all_trips_res->fetch_assoc()) {
             const refundModal = document.getElementById('refundModal');
             const invoiceModal = document.getElementById('invoiceModal');
             const expenseModal = document.getElementById('addExpenseModal');
+            const editSeatModal = document.getElementById('editSeatModal');
 
             if (e.target === approveModal) approveModal.style.display = 'none';
             if (e.target === createModal) createModal.style.display = 'none';
             if (e.target === refundModal) refundModal.style.display = 'none';
             if (e.target === invoiceModal) invoiceModal.style.display = 'none';
             if (e.target === expenseModal) expenseModal.style.display = 'none';
+            if (e.target === editSeatModal) editSeatModal.style.display = 'none';
         });
 
         /* SEARCH FILTER */
