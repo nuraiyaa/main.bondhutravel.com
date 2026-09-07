@@ -9,6 +9,18 @@ include '../config/config.php';
 /* SCHEMA MIGRATIONS */
 $mysqli->query("ALTER TABLE `trips` ADD COLUMN IF NOT EXISTS `bus_seat_plan` VARCHAR(50) DEFAULT 'standard_2x2'");
 $mysqli->query("ALTER TABLE `trip_bookings` ADD COLUMN IF NOT EXISTS `is_female` TINYINT(1) DEFAULT 0");
+$mysqli->query("
+    CREATE TABLE IF NOT EXISTS `trip_booking_payments` (
+        `id` INT AUTO_INCREMENT PRIMARY KEY,
+        `booking_id` INT NOT NULL,
+        `amount` DECIMAL(10,2) NOT NULL,
+        `payment_method` VARCHAR(50) NOT NULL,
+        `received_by` VARCHAR(100) NOT NULL,
+        `note` VARCHAR(255) NULL,
+        `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
+        INDEX(`booking_id`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+");
 
 $success_msg = $_SESSION['booking_success'] ?? "";
 $error_msg = $_SESSION['booking_error'] ?? "";
@@ -150,6 +162,83 @@ if(isset($_POST['update_seat_submit'])){
         $_SESSION['booking_error'] = "Booking not found.";
     }
 
+    $trip_redirect = intval($_GET['trip_id'] ?? 0);
+    header("Location: trip_booking.php" . ($trip_redirect > 0 ? "?trip_id=$trip_redirect" : ""));
+    exit;
+}
+
+/* ADD PARTIAL PAYMENT INSTALLMENT */
+if(isset($_POST['add_partial_payment_submit'])){
+    $booking_id = intval($_POST['payment_booking_id']);
+    $amount = floatval($_POST['payment_amount']);
+    $payment_method = $mysqli->real_escape_string($_POST['payment_method']);
+    $note = trim($mysqli->real_escape_string($_POST['payment_note'] ?? ''));
+    $received_by = ucfirst(explode('@', $_SESSION['admin'] ?? 'Staff')[0]);
+
+    $booking = $mysqli->query("
+        SELECT tb.*, t.price 
+        FROM trip_bookings tb 
+        LEFT JOIN trips t ON tb.trip_id = t.id 
+        WHERE tb.id = $booking_id
+    ")->fetch_assoc();
+
+    if ($booking && $amount > 0) {
+        // Insert partial payment installment
+        $mysqli->query("
+            INSERT INTO trip_booking_payments (booking_id, amount, payment_method, received_by, note)
+            VALUES ($booking_id, $amount, '$payment_method', '$received_by', '$note')
+        ");
+
+        // Calculate total payments so far
+        $sum_res = $mysqli->query("SELECT SUM(amount) as total FROM trip_booking_payments WHERE booking_id = $booking_id")->fetch_assoc();
+        $total_advance = floatval($sum_res['total'] ?? 0);
+
+        $package_total = floatval($booking['persons'] * $booking['price']);
+        $discount = floatval($booking['discount']);
+        $new_due = $package_total - $total_advance - $discount;
+        if ($new_due < 0) $new_due = 0;
+
+        // Auto update status if fully paid or approved
+        $new_status = ($new_due == 0 && $booking['status'] == 'Pending') ? 'Approved' : $booking['status'];
+
+        $mysqli->query("
+            UPDATE trip_bookings 
+            SET advance = '$total_advance', due = '$new_due', status = '$new_status', confirmed_by = IF(confirmed_by IS NULL OR confirmed_by = '', '$received_by', confirmed_by)
+            WHERE id = $booking_id
+        ");
+
+        $_SESSION['booking_success'] = "Partial payment of ৳" . number_format($amount) . " received successfully by " . $received_by . "! Remaining Due: ৳" . number_format($new_due);
+    } else {
+        $_SESSION['booking_error'] = "Invalid payment amount or booking.";
+    }
+
+    $trip_redirect = intval($_GET['trip_id'] ?? 0);
+    header("Location: trip_booking.php" . ($trip_redirect > 0 ? "?trip_id=$trip_redirect" : ""));
+    exit;
+}
+
+/* DELETE PARTIAL PAYMENT INSTALLMENT */
+if(isset($_GET['action']) && $_GET['action'] == 'delete_payment' && isset($_GET['payment_id'])){
+    $p_id = intval($_GET['payment_id']);
+    $p_info = $mysqli->query("SELECT * FROM trip_booking_payments WHERE id = $p_id")->fetch_assoc();
+    if ($p_info) {
+        $b_id = intval($p_info['booking_id']);
+        $mysqli->query("DELETE FROM trip_booking_payments WHERE id = $p_id");
+
+        // Recalculate advance & due for booking
+        $b_info = $mysqli->query("SELECT tb.*, t.price FROM trip_bookings tb LEFT JOIN trips t ON tb.trip_id = t.id WHERE tb.id = $b_id")->fetch_assoc();
+        if ($b_info) {
+            $sum_res = $mysqli->query("SELECT SUM(amount) as total FROM trip_booking_payments WHERE booking_id = $b_id")->fetch_assoc();
+            $total_advance = floatval($sum_res['total'] ?? 0);
+            $package_total = floatval($b_info['persons'] * $b_info['price']);
+            $discount = floatval($b_info['discount']);
+            $new_due = $package_total - $total_advance - $discount;
+            if ($new_due < 0) $new_due = 0;
+
+            $mysqli->query("UPDATE trip_bookings SET advance = '$total_advance', due = '$new_due' WHERE id = $b_id");
+        }
+        $_SESSION['booking_success'] = "Payment installment deleted successfully.";
+    }
     $trip_redirect = intval($_GET['trip_id'] ?? 0);
     header("Location: trip_booking.php" . ($trip_redirect > 0 ? "?trip_id=$trip_redirect" : ""));
     exit;
@@ -336,6 +425,24 @@ while($tr_item = $all_trips_res->fetch_assoc()) {
         'total_seats' => intval($tr_item['total_seats'] > 0 ? $tr_item['total_seats'] : 41),
         'layout' => !empty($tr_item['bus_seat_plan']) ? $tr_item['bus_seat_plan'] : 'standard_2x2',
         'booked' => $booked_map
+    ];
+}
+
+/* BUILD PARTIAL PAYMENT INSTALLMENTS MAP FOR ALL BOOKINGS */
+$booking_payments_map = [];
+$p_res = $mysqli->query("SELECT * FROM trip_booking_payments ORDER BY id ASC");
+while($p_row = $p_res->fetch_assoc()) {
+    $b_id = intval($p_row['booking_id']);
+    if (!isset($booking_payments_map[$b_id])) {
+        $booking_payments_map[$b_id] = [];
+    }
+    $booking_payments_map[$b_id][] = [
+        'id' => intval($p_row['id']),
+        'amount' => floatval($p_row['amount']),
+        'payment_method' => htmlspecialchars($p_row['payment_method']),
+        'received_by' => htmlspecialchars($p_row['received_by']),
+        'note' => htmlspecialchars($p_row['note'] ?? ''),
+        'date' => date('d M Y, h:i A', strtotime($p_row['created_at']))
     ];
 }
 ?>
@@ -1415,6 +1522,19 @@ while($tr_item = $all_trips_res->fetch_assoc()) {
                                     <?php else: ?>
                                         <span style="font-size: 12px; color: var(--slate-600); font-weight: 700;">-</span>
                                     <?php endif; ?>
+
+                                    <?php if($row['status'] != 'Rejected' && $row['status'] != 'Refunded'): ?>
+                                        <?php if($row['due'] > 0): ?>
+                                            <button type="button" class="btn-action-small" style="background: #10b981; color: #ffffff;" 
+                                                    onclick="openAddPaymentModal(<?= $row['id'] ?>, '<?= htmlspecialchars($row['name'], ENT_QUOTES) ?>', <?= $totalPrice ?>, <?= $row['advance'] ?>, <?= $row['due'] ?>)">
+                                                <i class="fas fa-credit-card"></i> Add Payment
+                                            </button>
+                                        <?php endif; ?>
+                                        <button type="button" class="btn-action-small" style="background: #6366f1; color: #ffffff;" 
+                                                onclick="openPaymentHistoryModal(<?= $row['id'] ?>, '<?= htmlspecialchars($row['name'], ENT_QUOTES) ?>')">
+                                            <i class="fas fa-history"></i> History
+                                        </button>
+                                    <?php endif; ?>
                                 </div>
                             </td>
                             <td>
@@ -1854,7 +1974,82 @@ while($tr_item = $all_trips_res->fetch_assoc()) {
         </div>
     </div>
 
-    <!-- 4. INVOICE MODAL -->
+    <!-- 5. ADD PARTIAL PAYMENT MODAL -->
+    <div class="modal-overlay" id="addPaymentModal">
+        <div class="modal-wrapper" style="max-width: 480px;">
+            <h3><i class="fas fa-credit-card" style="color: #10b981;"></i> Receive Partial Payment / Installment</h3>
+            <form method="POST">
+                <input type="hidden" name="payment_booking_id" id="payment_booking_id">
+
+                <div class="form-group">
+                    <label>Customer Name</label>
+                    <input type="text" id="payment_customer_name" class="form-control" readonly style="font-weight: 700; background: #f1f5f9; color: var(--dark);">
+                </div>
+
+                <div class="form-row-2col">
+                    <div class="form-group">
+                        <label>Already Paid</label>
+                        <input type="text" id="payment_paid_display" class="form-control" readonly style="font-weight: 700; color: var(--success); background: #f1f5f9;">
+                    </div>
+                    <div class="form-group">
+                        <label>Current Remaining Due</label>
+                        <input type="text" id="payment_due_display" class="form-control" readonly style="font-weight: 700; color: #ef4444; background: #f1f5f9;">
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label for="payment_amount">Installment Amount Received (৳) *</label>
+                    <input type="number" name="payment_amount" id="payment_amount" class="form-control" min="1" step="0.01" placeholder="e.g. 300" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="payment_method_select">Payment Gateway / Method *</label>
+                    <select name="payment_method" id="payment_method_select" class="form-control" required>
+                        <option value="Bkash">Bkash</option>
+                        <option value="Nagad">Nagad</option>
+                        <option value="Cash" selected>Cash</option>
+                        <option value="Bank">Bank</option>
+                        <option value="Others">Others</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label>Payment Received By (Staff Auto-Tracked)</label>
+                    <input type="text" class="form-control" value="<?= htmlspecialchars(ucfirst(explode('@', $_SESSION['admin'] ?? 'Staff')[0])) ?>" readonly style="font-weight: 700; background: #e2e8f0; color: var(--slate-700);">
+                </div>
+
+                <div class="form-group">
+                    <label for="payment_note">Payment Note (Optional)</label>
+                    <input type="text" name="payment_note" id="payment_note" class="form-control" placeholder="e.g. 2nd installment, Counter Cash, etc.">
+                </div>
+
+                <div class="modal-actions-footer">
+                    <button type="button" class="btn-cancel-modal" onclick="closeModal('addPaymentModal')">Cancel</button>
+                    <button type="submit" name="add_partial_payment_submit" class="btn-confirm-modal" style="background: linear-gradient(135deg, #10b981, #059669);">Confirm Payment</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 6. PAYMENT HISTORY MODAL -->
+    <div class="modal-overlay" id="paymentHistoryModal">
+        <div class="modal-wrapper" style="max-width: 650px;">
+            <h3><i class="fas fa-history" style="color: #6366f1;"></i> Installment Payment Ledger</h3>
+            <p style="font-size: 13px; color: var(--slate-600); margin-bottom: 15px;">
+                Payment history breakdown for <strong id="history_customer_name" style="color: var(--dark);"></strong>
+            </p>
+
+            <div id="payment_history_table_container" style="max-height: 320px; overflow-y: auto;">
+                <!-- Rendered by JS -->
+            </div>
+
+            <div class="modal-actions-footer" style="margin-top: 20px;">
+                <button type="button" class="btn-cancel-modal" onclick="closeModal('paymentHistoryModal')">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 7. INVOICE MODAL -->
     <div class="invoice-modal-overlay" id="invoiceModal">
         <div class="invoice-container" id="invoicePrintArea">
             
@@ -1907,6 +2102,8 @@ while($tr_item = $all_trips_res->fetch_assoc()) {
                     </tbody>
                 </table>
 
+                <div id="inv_payment_ledger_container" style="margin-top: 20px;"></div>
+
                 <div class="invoice-calculation-flex">
                     <div class="calculation-card">
                         <div class="calculation-row">
@@ -1941,6 +2138,83 @@ while($tr_item = $all_trips_res->fetch_assoc()) {
     <script>
         // TRIP SEAT DATA INJECTED FROM BACKEND
         const TRIP_SEAT_DATA = <?= json_encode($trip_seat_data) ?>;
+        const BOOKING_PAYMENTS_DATA = <?= json_encode($booking_payments_map) ?>;
+
+        /* RENDER PARTIAL PAYMENT HISTORY LEDGER TABLE */
+        function renderPaymentHistoryTable(bookingId, containerId, isInvoiceView = false) {
+            const container = document.getElementById(containerId);
+            if (!container) return;
+
+            const payments = BOOKING_PAYMENTS_DATA[bookingId] || [];
+
+            if (payments.length === 0) {
+                container.innerHTML = `<div style="padding: 10px; text-align: center; color: var(--slate-600); font-size: 12.5px; font-style: italic;">No payment installments recorded yet.</div>`;
+                return;
+            }
+
+            let html = `
+                <table class="invoice-summary-table" style="margin-top: 5px; font-size: 12px;">
+                    <thead>
+                        <tr>
+                            <th style="width: 30px;">#</th>
+                            <th>Date & Time</th>
+                            <th>Gateway</th>
+                            <th>Received By</th>
+                            <th style="text-align: right;">Amount</th>
+                            ${!isInvoiceView ? '<th style="text-align: center; width: 50px;">Delete</th>' : ''}
+                        </tr>
+                    </thead>
+                    <tbody>
+            `;
+
+            payments.forEach((p, idx) => {
+                html += `
+                    <tr>
+                        <td style="font-weight: 700; color: var(--slate-600);">${idx + 1}</td>
+                        <td>
+                            <div style="font-weight: 700; color: var(--dark);">${p.date}</div>
+                            ${p.note ? `<small style="color: var(--slate-600); font-size: 11px;">${p.note}</small>` : ''}
+                        </td>
+                        <td><span class="badge-status approved" style="padding: 2px 8px; font-size: 10px;">${p.payment_method}</span></td>
+                        <td style="font-weight: 700; color: var(--slate-700);">${p.received_by}</td>
+                        <td style="text-align: right; font-weight: 800; color: var(--success);">৳${parseFloat(p.amount).toLocaleString()}</td>
+                        ${!isInvoiceView ? `
+                            <td style="text-align: center;">
+                                <a href="?action=delete_payment&payment_id=${p.id}" class="btn-action-small btn-reject" onclick="return confirm('Delete this payment installment?')" style="padding: 2px 6px; font-size: 10px;" title="Delete Installment">
+                                    <i class="fas fa-trash-alt"></i>
+                                </a>
+                            </td>
+                        ` : ''}
+                    </tr>
+                `;
+            });
+
+            html += `
+                    </tbody>
+                </table>
+            `;
+
+            container.innerHTML = html;
+        }
+
+        /* MODAL OPEN FOR ADDING PARTIAL PAYMENT */
+        function openAddPaymentModal(id, customerName, totalPrice, advancePaid, dueAmount) {
+            document.getElementById('addPaymentModal').style.display = 'flex';
+            document.getElementById('payment_booking_id').value = id;
+            document.getElementById('payment_customer_name').value = customerName;
+            document.getElementById('payment_paid_display').value = '৳' + parseFloat(advancePaid).toLocaleString();
+            document.getElementById('payment_due_display').value = '৳' + parseFloat(dueAmount).toLocaleString();
+            document.getElementById('payment_amount').value = '';
+            document.getElementById('payment_amount').max = dueAmount;
+            document.getElementById('payment_note').value = '';
+        }
+
+        /* MODAL OPEN FOR PAYMENT HISTORY */
+        function openPaymentHistoryModal(id, customerName) {
+            document.getElementById('paymentHistoryModal').style.display = 'flex';
+            document.getElementById('history_customer_name').innerText = customerName;
+            renderPaymentHistoryTable(id, 'payment_history_table_container', false);
+        }
 
         /* SEAT CODE NORMALIZER (CONVERTS LEGACY FORMAT 1A, 1B TO A1, A2) */
         function normalizeSeatCode(seatCode) {
@@ -2265,6 +2539,9 @@ while($tr_item = $all_trips_res->fetch_assoc()) {
             document.getElementById('inv_discount').innerText = discount;
             document.getElementById('inv_payment').innerText = payment ? payment : '-';
             document.getElementById('inv_status').innerText = status;
+
+            // Render Payment Ledger Table inside Invoice
+            renderPaymentHistoryTable(id, 'inv_payment_ledger_container', true);
         }
 
         function closeInvoice() {
@@ -2291,6 +2568,8 @@ while($tr_item = $all_trips_res->fetch_assoc()) {
             const invoiceModal = document.getElementById('invoiceModal');
             const expenseModal = document.getElementById('addExpenseModal');
             const editSeatModal = document.getElementById('editSeatModal');
+            const addPaymentModal = document.getElementById('addPaymentModal');
+            const paymentHistoryModal = document.getElementById('paymentHistoryModal');
 
             if (e.target === approveModal) approveModal.style.display = 'none';
             if (e.target === createModal) createModal.style.display = 'none';
@@ -2298,6 +2577,8 @@ while($tr_item = $all_trips_res->fetch_assoc()) {
             if (e.target === invoiceModal) invoiceModal.style.display = 'none';
             if (e.target === expenseModal) expenseModal.style.display = 'none';
             if (e.target === editSeatModal) editSeatModal.style.display = 'none';
+            if (e.target === addPaymentModal) addPaymentModal.style.display = 'none';
+            if (e.target === paymentHistoryModal) paymentHistoryModal.style.display = 'none';
         });
 
         /* SEARCH FILTER */
