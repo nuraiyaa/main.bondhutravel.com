@@ -380,11 +380,6 @@ if(!$trip){
         font-weight: 500;
     }
 
-    @media (max-width: 768px) {
-        .trip-hero { height: 320px; }
-        .trip-hero h1 { font-size: 32px; }
-        .trip-hero .tagline { font-size: 15px; }
-    }
 
     /* LAYOUT STRUCTURE */
     .package-layout {
@@ -395,14 +390,6 @@ if(!$trip){
         margin-bottom: 80px;
         position: relative;
         z-index: 10;
-    }
-
-    @media (max-width: 991px) {
-        .package-layout {
-            grid-template-columns: 1fr;
-            gap: 30px;
-            margin-top: -30px;
-        }
     }
 
     /* LEFT DETAILS CONTAINER */
@@ -450,15 +437,6 @@ if(!$trip){
         display: grid;
         grid-template-columns: repeat(2, 1fr);
         gap: 20px;
-    }
-
-    @media (max-width: 576px) {
-        .trip-meta-grid {
-            grid-template-columns: 1fr;
-        }
-        .trip-meta-grid .meta-item {
-            grid-column: span 1 !important;
-        }
     }
 
     .meta-item {
@@ -584,10 +562,6 @@ if(!$trip){
         display: grid;
         grid-template-columns: 1fr 1fr;
         gap: 25px;
-    }
-
-    @media (max-width: 576px) {
-        .cost-grid-splits { grid-template-columns: 1fr; }
     }
 
     .cost-box {
@@ -1067,32 +1041,56 @@ if(!$trip){
         line-height: 1.6;
     }
 
-    /* RESPONSIVE DESIGN IMPROVEMENTS */
+    /* ===== RESPONSIVE DESIGN ===== */
+
+    /* TABLET (max-width: 991px) */
     @media (max-width: 991px) {
+        .package-layout {
+            grid-template-columns: 1fr;
+            gap: 25px;
+            margin-top: -30px;
+        }
         .package-sidebar {
-            margin-top: 20px;
+            margin-top: 0;
         }
         .booking-card {
             position: relative;
             top: auto;
-            margin-top: 10px;
+            margin-top: 0;
         }
     }
 
+    /* SMALL TABLET / LARGE PHONE (max-width: 768px) */
     @media (max-width: 768px) {
+        .trip-hero {
+            height: 280px;
+        }
+        .trip-hero h1 {
+            font-size: 26px;
+            letter-spacing: -0.5px;
+        }
+        .trip-hero .tagline {
+            font-size: 14px;
+        }
+        .hero-badge {
+            font-size: 11px;
+            padding: 5px 12px;
+        }
+        .package-layout {
+            margin-top: -20px;
+            gap: 20px;
+            margin-bottom: 50px;
+        }
         .package-info-box {
             padding: 20px;
-        }
-        .tab-content {
-            padding: 20px;
-        }
-        .booking-card {
-            padding: 20px;
+            border-radius: 16px;
         }
         .info-header {
             flex-direction: column;
             align-items: flex-start;
-            gap: 10px;
+            gap: 8px;
+            padding-bottom: 15px;
+            margin-bottom: 20px;
         }
         .info-header h2 {
             font-size: 20px;
@@ -1100,27 +1098,337 @@ if(!$trip){
         .trip-price {
             font-size: 20px;
         }
-    }
-
-    @media (max-width: 576px) {
-        .package-info-box {
-            padding: 15px;
+        .trip-meta-grid {
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
         }
-        .tab-content {
-            padding: 15px;
+        .meta-item {
+            padding: 12px 14px;
+            gap: 10px;
         }
-        .booking-card {
-            padding: 15px;
+        .meta-icon {
+            width: 32px;
+            height: 32px;
+            font-size: 14px;
+        }
+        .meta-text small {
+            font-size: 10px;
+        }
+        .meta-text strong {
+            font-size: 13px;
+        }
+        .package-tabs {
+            margin-top: 25px;
+        }
+        .tab-menu {
+            padding: 4px;
+            gap: 3px;
         }
         .tab-btn {
-            padding: 8px 12px;
+            padding: 8px 14px;
             font-size: 12.5px;
+            gap: 5px;
+        }
+        .tab-btn i {
+            font-size: 11px;
+        }
+        .tab-content {
+            padding: 20px;
+            border-radius: 16px;
+            margin-top: 10px;
+        }
+        .description-content, .itinerary-timeline {
+            font-size: 14px;
+            line-height: 1.7;
         }
         .cost-grid-splits {
+            grid-template-columns: 1fr;
             gap: 15px;
         }
+        .cost-box {
+            padding: 16px;
+        }
+        .cost-box h4 {
+            font-size: 14px;
+            margin-bottom: 10px;
+        }
+        .cost-box p {
+            font-size: 13px;
+        }
+        .payment-instructions-box {
+            padding: 16px;
+        }
+        .payment-instructions-box h4 {
+            font-size: 14px;
+        }
+        .payment-instructions-box p {
+            font-size: 13px;
+        }
+        .booking-card {
+            padding: 20px;
+            border-radius: 16px;
+        }
+        .seat-badge-indicator {
+            font-size: 12.5px;
+            padding: 8px;
+            margin-bottom: 16px;
+        }
+        .booked-seats-summary {
+            font-size: 12px;
+            padding-bottom: 12px;
+            margin-bottom: 12px;
+        }
+        .price-header-panel {
+            margin-bottom: 20px;
+        }
+        .price-header-panel h3 {
+            font-size: 28px;
+        }
+        .price-header-panel h3 span {
+            font-size: 13px;
+        }
+        .package-selection-wrapper {
+            padding: 14px;
+        }
+        .package-cards-grid {
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+        .pkg-card {
+            padding: 12px 10px;
+            border-radius: 10px;
+        }
+        .pkg-card-title {
+            font-size: 11.5px;
+        }
+        .pkg-card-price {
+            font-size: 13px;
+        }
+        .pkg-card-price small {
+            font-size: 9.5px;
+        }
+        .pkg-badge-tag {
+            font-size: 8px;
+            padding: 2px 7px;
+            top: -8px;
+            right: 6px;
+        }
+        .form-input-group {
+            padding: 10px 14px;
+            margin-bottom: 12px;
+        }
+        .form-input-group input {
+            font-size: 13px;
+        }
+        .total-calc-display {
+            padding: 10px 14px;
+            margin-bottom: 16px;
+            font-size: 13px;
+        }
+        .total-calc-display strong {
+            font-size: 15px;
+        }
+        #bookBtn {
+            padding: 12px;
+            font-size: 13.5px;
+        }
+        .query-box {
+            margin-top: 20px;
+            padding-top: 16px;
+        }
+        .query-title {
+            font-size: 13px;
+        }
         .query-actions-grid {
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+        .call-btn, .whatsapp-btn {
+            font-size: 12.5px;
+            padding: 10px;
+        }
+        /* Popup */
+        .popup-wrapper {
+            padding: 24px;
+            max-width: 320px;
+        }
+        .popup-wrapper h3 {
+            font-size: 16px;
+        }
+        .popup-wrapper p {
+            font-size: 12.5px;
+        }
+    }
+
+    /* MOBILE PHONE (max-width: 576px) */
+    @media (max-width: 576px) {
+        .trip-hero {
+            height: 220px;
+        }
+        .trip-hero h1 {
+            font-size: 22px;
+        }
+        .trip-hero .tagline {
+            font-size: 13px;
+        }
+        .hero-badge {
+            font-size: 10px;
+            padding: 4px 10px;
+            margin-bottom: 10px;
+        }
+        .package-layout {
+            margin-top: -15px;
+            gap: 16px;
+            margin-bottom: 40px;
+            padding: 0;
+        }
+        .package-info-box {
+            padding: 16px;
+            border-radius: 14px;
+        }
+        .info-header h2 {
+            font-size: 18px;
+        }
+        .trip-price {
+            font-size: 18px;
+        }
+        .trip-meta-grid {
             grid-template-columns: 1fr;
+            gap: 10px;
+        }
+        .trip-meta-grid .meta-item {
+            grid-column: span 1 !important;
+        }
+        .meta-item {
+            padding: 10px 12px;
+        }
+        .tab-menu {
+            padding: 3px;
+            gap: 2px;
+            -webkit-overflow-scrolling: touch;
+        }
+        .tab-btn {
+            padding: 7px 10px;
+            font-size: 11.5px;
+            gap: 4px;
+        }
+        .tab-content {
+            padding: 16px;
+            border-radius: 14px;
+        }
+        .description-content, .itinerary-timeline {
+            font-size: 13.5px;
+        }
+        .booking-card {
+            padding: 16px;
+            border-radius: 14px;
+        }
+        .seat-badge-indicator {
+            font-size: 11.5px;
+            padding: 7px;
+            border-radius: 20px;
+        }
+        .price-header-panel h3 {
+            font-size: 24px;
+        }
+        .price-header-panel small {
+            font-size: 10.5px;
+        }
+        .package-selection-wrapper {
+            padding: 12px;
+        }
+        .package-cards-grid {
+            grid-template-columns: 1fr;
+            gap: 10px;
+        }
+        .pkg-card {
+            padding: 14px 12px;
+        }
+        .pkg-card-title {
+            font-size: 13px;
+        }
+        .pkg-card-price {
+            font-size: 14px;
+        }
+        .pkg-badge-tag {
+            font-size: 9px;
+            top: -9px;
+        }
+        .form-input-group {
+            padding: 9px 12px;
+            margin-bottom: 10px;
+        }
+        .form-input-group i {
+            font-size: 13px;
+            width: 18px;
+        }
+        .form-input-group input {
+            font-size: 13px;
+            margin-left: 8px;
+        }
+        #coupleNoticeBox {
+            font-size: 11px !important;
+            padding: 7px 10px !important;
+        }
+        .total-calc-display {
+            padding: 10px 12px;
+            font-size: 12.5px;
+            margin-bottom: 14px;
+        }
+        .total-calc-display strong {
+            font-size: 14px;
+        }
+        #bookBtn {
+            padding: 12px;
+            font-size: 13px;
+            border-radius: 10px;
+        }
+        .query-box {
+            margin-top: 16px;
+            padding-top: 14px;
+        }
+        .query-title {
+            font-size: 12.5px;
+            margin-bottom: 10px;
+        }
+        .query-actions-grid {
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+        }
+        .call-btn, .whatsapp-btn {
+            font-size: 12px;
+            padding: 9px;
+            border-radius: 8px;
+        }
+    }
+
+    /* VERY SMALL PHONE (max-width: 400px) */
+    @media (max-width: 400px) {
+        .trip-hero {
+            height: 180px;
+        }
+        .trip-hero h1 {
+            font-size: 19px;
+        }
+        .hero-badge {
+            font-size: 9px;
+        }
+        .package-info-box, .tab-content, .booking-card {
+            padding: 14px;
+            border-radius: 12px;
+        }
+        .info-header h2 {
+            font-size: 16px;
+        }
+        .trip-price {
+            font-size: 16px;
+        }
+        .price-header-panel h3 {
+            font-size: 22px;
+        }
+        .tab-btn {
+            padding: 6px 8px;
+            font-size: 11px;
         }
     }
 </style>
