@@ -710,22 +710,6 @@ if(!$trip){
     }
 
     /* PACKAGE CARD SELECTOR STYLES */
-    .package-selection-wrapper {
-        margin-bottom: 20px;
-    }
-
-    .pkg-select-label {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        font-size: 11.5px;
-        font-weight: 800;
-        color: var(--slate-600);
-        text-transform: uppercase;
-        letter-spacing: 0.6px;
-        margin-bottom: 12px;
-    }
-
     /* PREMIUM PACKAGE SELECTION UI */
     .package-selection-wrapper {
         margin-bottom: 20px;
@@ -857,14 +841,6 @@ if(!$trip){
     @keyframes pulseTag {
         0%, 100% { transform: scale(1); }
         50% { transform: scale(1.05); }
-    }
-        font-weight: 800;
-        padding: 2px 7px;
-        border-bottom-left-radius: 8px;
-        border-top-right-radius: 10px;
-        text-transform: uppercase;
-        letter-spacing: 0.4px;
-        box-shadow: 0 2px 4px rgba(236, 72, 153, 0.3);
     }
 
     /* Inputs details */
