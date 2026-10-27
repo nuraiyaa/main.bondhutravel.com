@@ -2,13 +2,19 @@
 header('Content-Type: application/json');
 include 'config/config.php';
 
-$start_date = isset($_GET['start_date']) ? $mysqli->real_escape_string($_GET['start_date']) : '';
-$end_date = isset($_GET['end_date']) ? $mysqli->real_escape_string($_GET['end_date']) : '';
+$start_raw = trim($_GET['start_date'] ?? '');
+$end_raw = trim($_GET['end_date'] ?? '');
 
-if (empty($start_date) || empty($end_date)) {
+$start_time = strtotime(urldecode($start_raw));
+$end_time = strtotime(urldecode($end_raw));
+
+if (!$start_time || !$end_time) {
     echo json_encode([]);
     exit();
 }
+
+$start_date = date("Y-m-d", $start_time);
+$end_date = date("Y-m-d", $end_time);
 
 $query = "SELECT * FROM room_date_prices WHERE date >= '$start_date' AND date < '$end_date'";
 $res = $mysqli->query($query);

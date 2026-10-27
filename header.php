@@ -2,10 +2,10 @@
 
 <header id="mainNavbar" class="floating-navbar">
 
-    <div class="logo">
+    <a href="index.php" class="logo nav-brand">
         <img src="assets/logo.png" alt="Bondhu Travel">
-        <span>Bondhu Travel</span>
-    </div>
+        <span class="nav-brand-text">Bondhu Travel</span>
+    </a>
 
 
 
@@ -100,19 +100,41 @@
     transition:.3s ease;
 }
 
-.logo{
+.floating-navbar .logo,
+.floating-navbar .nav-brand{
     display:flex;
     align-items:center;
     gap:12px;
     font-size:20px;
     font-weight:700;
+    text-decoration:none;
+    opacity:1 !important;
+    transform:none !important;
+    color:#0f172a !important;
 }
 
-.logo img{
-    width:52px;
-    height:52px;
+.floating-navbar .logo img,
+.floating-navbar .nav-brand img{
+    width:48px;
+    height:48px;
     border-radius:50%;
     object-fit:cover;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+}
+
+.floating-navbar .nav-brand-text,
+.floating-navbar .logo span{
+    font-family:'Poppins', sans-serif !important;
+    font-size:20px !important;
+    font-weight:800 !important;
+    letter-spacing:-0.5px !important;
+    color:#0f172a !important;
+    opacity:1 !important;
+    transform:none !important;
+    display:inline-block !important;
+    background:linear-gradient(135deg, #0f172a 40%, #0284c7 100%) !important;
+    -webkit-background-clip:text !important;
+    -webkit-text-fill-color:transparent !important;
 }
 
 .nav-menu{

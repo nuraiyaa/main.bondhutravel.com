@@ -1,16 +1,85 @@
 <?php
+ob_start();
 include 'config.php';
 
-if(!isset($_SESSION['admin_id'])){
+if (!isset($_SESSION['admin_id'])) {
     header("Location: login.php");
     exit();
 }
 
-$success_msg = "";
-$error_msg = "";
+date_default_timezone_set("Asia/Dhaka");
+$admin_email = $_SESSION['admin_email'] ?? 'Admin';
 
-// Fetch rooms for checkbox selection
-$rooms_res = $conn->query("SELECT id, name, price FROM rooms WHERE status = 1 ORDER BY name ASC");
+// =========================================================================
+// SELF-HEALING DATABASE SCHEMA (PREVENTS 500 ERRORS ON UNMIGRATED SERVERS)
+// =========================================================================
+try {
+    @$conn->query("ALTER TABLE resort_booking MODIFY COLUMN rooms TEXT NULL");
+
+    $existingCols = [];
+    $colRes = $conn->query("SHOW COLUMNS FROM resort_booking");
+    if ($colRes) {
+        while ($colRow = $colRes->fetch_assoc()) {
+            $existingCols[] = $colRow['Field'];
+        }
+    }
+    
+    $colsToAdd = [
+        'booking_id'      => "VARCHAR(50) NULL",
+        'coupon_code'     => "VARCHAR(50) NULL",
+        'coupon_discount' => "DECIMAL(10,2) DEFAULT 0.00",
+        'resort_discount' => "DECIMAL(10,2) DEFAULT 0.00",
+        'tax_amount'      => "DECIMAL(10,2) DEFAULT 0.00",
+        'subtotal'        => "DECIMAL(10,2) DEFAULT 0.00",
+        'advance'         => "DECIMAL(10,2) DEFAULT 0.00",
+        'due'             => "DECIMAL(10,2) DEFAULT 0.00",
+        'discount'        => "DECIMAL(10,2) DEFAULT 0.00",
+        'payment_method'  => "VARCHAR(100) DEFAULT NULL",
+        'note'            => "TEXT DEFAULT NULL",
+        'confirmed_by'    => "VARCHAR(100) DEFAULT NULL"
+    ];
+
+    foreach ($colsToAdd as $colName => $colDef) {
+        if (!in_array($colName, $existingCols)) {
+            @$conn->query("ALTER TABLE resort_booking ADD COLUMN `$colName` $colDef");
+        }
+    }
+
+    @$conn->query("
+        CREATE TABLE IF NOT EXISTS resort_booking_rooms (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            booking_id INT NOT NULL,
+            room_id INT NOT NULL,
+            KEY idx_booking_room (booking_id, room_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+    ");
+} catch (Throwable $e) {
+    // Graceful skip
+}
+
+// =========================================================================
+// FETCH ACTIVE ROOMS FOR SELECTION
+// =========================================================================
+function get_admin_room_thumb($room_id, $image_field) {
+    $base_dir = __DIR__ . "/../../assets/images/rooms/";
+    if (!empty($image_field) && file_exists($base_dir . $image_field)) {
+        return "../../assets/images/rooms/" . htmlspecialchars($image_field);
+    }
+    if (file_exists($base_dir . "{$room_id}/1.webp")) {
+        return "../../assets/images/rooms/{$room_id}/1.webp";
+    }
+    if (file_exists($base_dir . "{$room_id}.webp")) {
+        return "../../assets/images/rooms/{$room_id}.webp";
+    }
+    return "../../assets/images/placeholder.jpg";
+}
+
+$rooms_res = $conn->query("
+    SELECT id, resort_id, name, price, weekday_price, weekend_price, max_guest, bed_type, image, status 
+    FROM rooms 
+    WHERE status = 1 
+    ORDER BY id ASC
+");
 $active_rooms = [];
 if ($rooms_res) {
     while ($r = $rooms_res->fetch_assoc()) {
@@ -18,263 +87,790 @@ if ($rooms_res) {
     }
 }
 
-if (isset($_POST['create_booking'])) {
-    $name = $conn->real_escape_string($_POST['name'] ?? '');
-    $phone = $conn->real_escape_string($_POST['phone'] ?? '');
-    $guests = (int)($_POST['guests'] ?? 1);
-    $checkin = $conn->real_escape_string($_POST['checkin'] ?? '');
-    $checkout = $conn->real_escape_string($_POST['checkout'] ?? '');
+// =========================================================================
+// PROCESS NEW BOOKING CREATION
+// =========================================================================
+$success_msg = "";
+$error_msg = "";
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['create_booking']) || isset($_POST['name']))) {
+    $name = trim($conn->real_escape_string($_POST['name'] ?? ''));
+    $phone = trim($conn->real_escape_string($_POST['phone'] ?? ''));
+    $guests = max(1, (int)($_POST['guests'] ?? 1));
+    $checkin = trim($conn->real_escape_string($_POST['checkin'] ?? ''));
+    $checkout = trim($conn->real_escape_string($_POST['checkout'] ?? ''));
     
-    $status = $conn->real_escape_string($_POST['status'] ?? 'pending');
-    $subtotal = (float)($_POST['subtotal'] ?? 0);
-    $resort_discount = (float)($_POST['resort_discount'] ?? 0);
-    $coupon_code = $conn->real_escape_string($_POST['coupon_code'] ?? '');
-    $coupon_discount = (float)($_POST['coupon_discount'] ?? 0);
-    $tax_amount = (float)($_POST['tax_amount'] ?? 0);
-    $total = (float)($_POST['total'] ?? 0);
-    $advance = (float)($_POST['advance'] ?? 0);
-    $due = (float)($_POST['due'] ?? 0);
-    $discount = (float)($_POST['discount'] ?? 0); // extra discount if any
-    $payment_method = $conn->real_escape_string($_POST['payment_method'] ?? '');
-    $note = $conn->real_escape_string($_POST['note'] ?? '');
+    $status = in_array($_POST['status'] ?? '', ['pending', 'confirmed']) ? $_POST['status'] : 'confirmed';
+    $subtotal = max(0, (float)($_POST['subtotal'] ?? 0));
+    $resort_discount = max(0, (float)($_POST['resort_discount'] ?? 0));
+    $coupon_code = trim($conn->real_escape_string($_POST['coupon_code'] ?? ''));
+    $coupon_discount = max(0, (float)($_POST['coupon_discount'] ?? 0));
+    $tax_amount = max(0, (float)($_POST['tax_amount'] ?? 0));
+    $discount = max(0, (float)($_POST['discount'] ?? 0));
+    $total = max(0, (float)($_POST['total'] ?? 0));
+    $advance = max(0, (float)($_POST['advance'] ?? 0));
+    $due = max(0, (float)($_POST['due'] ?? 0));
+    $payment_method = trim($conn->real_escape_string($_POST['payment_method'] ?? 'Cash'));
+    $note = trim($conn->real_escape_string($_POST['note'] ?? ''));
+    $send_sms = isset($_POST['send_sms']);
     
-    $room_ids = $_POST['rooms'] ?? []; // array of room IDs
+    // Auto-calculate total and due if total is 0 but subtotal is present
+    if ($total <= 0 && $subtotal > 0) {
+        $total = max(0, $subtotal - ($resort_discount + $coupon_discount + $discount) + $tax_amount);
+        $due = max(0, $total - $advance);
+    }
     
-    if (empty($name) || empty($phone) || empty($checkin) || empty($checkout) || empty($room_ids)) {
-        $error_msg = "Please fill in all required fields (Name, Phone, Dates, and select at least one Room).";
+    $room_ids = $_POST['rooms'] ?? [];
+    if (!is_array($room_ids)) {
+        $room_ids = [];
+    }
+
+    if (empty($name) || empty($phone) || empty($checkin) || empty($checkout)) {
+        $error_msg = "Please fill in all required guest information and dates.";
+    } elseif (empty($room_ids)) {
+        $error_msg = "Please select at least one Room / Cottage for this reservation.";
+    } elseif ($checkout <= $checkin) {
+        $error_msg = "Check-out date must be strictly after Check-in date.";
     } else {
-        $booking_id_val = "";
-        
-        $confirmed_by = "NULL";
-        if ($status === 'confirmed') {
-            $admin_email = $_SESSION['admin_email'] ?? 'Admin';
-            $confirmed_by = "'$admin_email'";
-        }
-        
-        $sql = "INSERT INTO resort_booking
-        (booking_id, name, phone, guests, checkin, checkout, subtotal, resort_discount, coupon_code, coupon_discount, tax_amount, total, status, advance, due, discount, payment_method, note, confirmed_by)
-        VALUES
-        ('$booking_id_val', '$name', '$phone', '$guests', '$checkin', '$checkout', '$subtotal', '$resort_discount', '$coupon_code', '$coupon_discount', '$tax_amount', '$total', '$status', '$advance', '$due', '$discount', '$payment_method', '$note', $confirmed_by)";
-        
-        if ($conn->query($sql)) {
-            $new_booking_id = $conn->insert_id;
-            
-            // Insert rooms
-            foreach ($room_ids as $r_id) {
-                $r_id = (int)$r_id;
-                $conn->query("INSERT INTO resort_booking_rooms (booking_id, room_id) VALUES ('$new_booking_id', '$r_id')");
-            }
-            
-            // SMS Integration
-            if ($status === 'confirmed') {
-                $phone_processed = preg_replace('/[^0-9]/', '', $phone);
-                if(substr($phone_processed, 0, 2) != '88'){
-                    $phone_processed = '88'.$phone_processed;
+        try {
+            // Generate clean human-readable booking_id
+            $datePart = date('ymd');
+            $randomNum = rand(1000, 9999);
+            $booking_id_val = "BT-{$datePart}-{$randomNum}";
+
+            // Compile room description string for strict MySQL compatibility
+            $room_names_array = [];
+            $safe_room_ids = array_map('intval', $room_ids);
+            if (!empty($safe_room_ids)) {
+                $ids_in = implode(',', $safe_room_ids);
+                $r_query = $conn->query("SELECT id, name, price FROM rooms WHERE id IN ($ids_in)");
+                if ($r_query) {
+                    while ($rq = $r_query->fetch_assoc()) {
+                        $room_names_array[] = $rq['name'] . " (৳" . number_format($rq['price']) . ")";
+                    }
                 }
-                
-                $discount_msg = "";
-                $total_disc = $resort_discount + $coupon_discount + $discount;
-                if ($total_disc > 0) {
-                    $discount_msg = "\nDiscount: $total_disc Tk";
-                }
-                
-                $message = "Dear $name,
-
-Your resort booking is confirmed by Bondhu Travel.
-
-Total: $total Tk
-Advance: $advance Tk$discount_msg
-Due: $due Tk
-
-Bondhu Travel";
-
-                $api_key = "4z7S4EpRSCfhzRCZaVht";
-                $senderid = "Bondhu";
-                $url = "http://bulksmsbd.net/api/smsapi";
-                
-                $postData = [
-                    'api_key' => $api_key,
-                    'type' => 'text',
-                    'number' => $phone_processed,
-                    'senderid' => $senderid,
-                    'message' => $message
-                ];
-                
-                $ch = curl_init();
-                curl_setopt($ch, CURLOPT_URL, $url);
-                curl_setopt($ch, CURLOPT_POST, true);
-                curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($postData));
-                curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-                $sms_res = curl_exec($ch);
-                curl_close($ch);
             }
-            
-            header("Location: bookings.php?success=1");
-            exit();
-        } else {
-            $error_msg = "Database Error: " . $conn->error;
+            $rooms_text_val = $conn->real_escape_string(implode(", ", $room_names_array));
+            $confirmed_by_val = ($status === 'confirmed') ? "'$admin_email'" : "NULL";
+
+            // Safe INSERT into resort_booking
+            $insert_sql = "
+                INSERT INTO resort_booking (
+                    booking_id, name, phone, guests, checkin, checkout, rooms,
+                    subtotal, resort_discount, coupon_code, coupon_discount, tax_amount,
+                    total, status, advance, due, discount, payment_method, note, confirmed_by
+                ) VALUES (
+                    '$booking_id_val', '$name', '$phone', '$guests', '$checkin', '$checkout', '$rooms_text_val',
+                    '$subtotal', '$resort_discount', '$coupon_code', '$coupon_discount', '$tax_amount',
+                    '$total', '$status', '$advance', '$due', '$discount', '$payment_method', '$note', $confirmed_by_val
+                )
+            ";
+
+            if ($conn->query($insert_sql)) {
+                $new_booking_pk = $conn->insert_id;
+
+                // Insert into resort_booking_rooms pivot
+                foreach ($safe_room_ids as $r_id) {
+                    $conn->query("INSERT INTO resort_booking_rooms (booking_id, room_id) VALUES ('$new_booking_pk', '$r_id')");
+                }
+
+                // Send SMS if confirmed and requested
+                if ($status === 'confirmed' && $send_sms) {
+                    try {
+                        $phone_processed = preg_replace('/[^0-9]/', '', $phone);
+                        if (substr($phone_processed, 0, 2) != '88') {
+                            $phone_processed = '88' . $phone_processed;
+                        }
+
+                        $total_disc = $resort_discount + $coupon_discount + $discount;
+                        $discount_msg = ($total_disc > 0) ? "\nDiscount: " . number_format($total_disc) . " Tk" : "";
+
+                        $sms_msg = "Dear {$name},\n\nYour resort reservation ({$booking_id_val}) is confirmed by Bondhu Travel.\n\nCheck-in: {$checkin}\nCheck-out: {$checkout}\nTotal: " . number_format($total) . " Tk\nAdvance: " . number_format($advance) . " Tk{$discount_msg}\nDue: " . number_format($due) . " Tk\n\nThank you for choosing Bondhu Travel!";
+
+                        $api_key = "4z7S4EpRSCfhzRCZaVht";
+                        $senderid = "Bondhu";
+                        $url = "http://bulksmsbd.net/api/smsapi";
+
+                        $postData = [
+                            'api_key' => $api_key,
+                            'type' => 'text',
+                            'number' => $phone_processed,
+                            'senderid' => $senderid,
+                            'message' => $sms_msg
+                        ];
+
+                        $ch = curl_init();
+                        curl_setopt($ch, CURLOPT_URL, $url);
+                        curl_setopt($ch, CURLOPT_POST, true);
+                        curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($postData));
+                        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                        curl_setopt($ch, CURLOPT_TIMEOUT, 5);
+                        @curl_exec($ch);
+                        curl_close($ch);
+                    } catch (Throwable $smsEx) {
+                        // Non-blocking
+                    }
+                }
+
+                $_SESSION['success_msg'] = "Reservation #{$booking_id_val} created successfully!";
+                if (!headers_sent()) {
+                    header("Location: bookings.php?msg=created");
+                }
+                echo "<script>window.location.href = 'bookings.php?msg=created';</script>";
+                exit();
+            } else {
+                $error_msg = "Database Error: " . $conn->error;
+            }
+        } catch (Throwable $ex) {
+            $error_msg = "Error creating booking: " . $ex->getMessage();
         }
     }
 }
 ?>
-
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>Add Booking - Bondhu Travel</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Create Reservation | Bondhu Travel Admin</title>
+
+    <!-- Google Fonts & FontAwesome -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
-    <link rel="stylesheet" href="admin.css">
+    
+    <!-- Flatpickr Datepicker -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+    <link rel="stylesheet" href="admin.css">
+
     <style>
-        .form-container {
-            display: grid;
-            grid-template-columns: 1.8fr 1.2fr;
-            gap: 30px;
-            margin-top: 25px;
+        :root {
+            --primary: #2563eb;
+            --primary-light: #eff6ff;
+            --primary-hover: #1d4ed8;
+            --dark: #0f172a;
+            --slate-50: #f8fafc;
+            --slate-100: #f1f5f9;
+            --slate-200: #e2e8f0;
+            --slate-300: #cbd5e1;
+            --slate-400: #94a3b8;
+            --slate-500: #64748b;
+            --slate-600: #475569;
+            --slate-700: #334155;
+            --slate-800: #1e293b;
+            --success: #10b981;
+            --success-light: #ecfdf5;
+            --warning: #f59e0b;
+            --warning-light: #fffbeb;
+            --danger: #ef4444;
+            --danger-light: #fef2f2;
+            --purple: #8b5cf6;
+            --purple-light: #f5f3ff;
+            --radius-md: 12px;
+            --radius-lg: 18px;
+            --radius-xl: 24px;
+            --shadow-subtle: 0 4px 20px rgba(0, 0, 0, 0.03);
+            --shadow-card: 0 10px 30px rgba(15, 23, 42, 0.05);
         }
-        @media(max-width: 991px) {
-            .form-container {
+
+        body {
+            background: #f8fafc;
+            color: var(--slate-800);
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            margin: 0;
+            padding: 0;
+            overflow-x: hidden;
+        }
+
+        .page-container {
+            padding: 28px 32px 60px 32px;
+            max-width: 1540px;
+            margin: 0 auto;
+        }
+
+        /* Header Row */
+        .page-header-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 20px;
+            margin-bottom: 28px;
+        }
+
+        .header-title-area h1 {
+            font-size: 26px;
+            font-weight: 800;
+            color: var(--dark);
+            margin: 0 0 6px 0;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            letter-spacing: -0.5px;
+        }
+
+        .header-title-area p {
+            color: var(--slate-500);
+            font-size: 14px;
+            margin: 0;
+        }
+
+        .header-tag {
+            background: var(--primary-light);
+            color: var(--primary);
+            font-size: 12px;
+            font-weight: 700;
+            padding: 4px 10px;
+            border-radius: 20px;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .btn-cta {
+            padding: 10px 20px;
+            border-radius: 12px;
+            font-size: 14px;
+            font-weight: 700;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            text-decoration: none;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .btn-cta-outline {
+            background: #fff;
+            color: var(--slate-700);
+            border: 1px solid var(--slate-200);
+        }
+
+        .btn-cta-outline:hover {
+            background: var(--slate-50);
+            border-color: var(--slate-300);
+            color: var(--dark);
+        }
+
+        /* Alerts */
+        .alert-box {
+            padding: 16px 20px;
+            border-radius: var(--radius-md);
+            font-size: 14px;
+            font-weight: 600;
+            margin-bottom: 24px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .alert-danger {
+            background: var(--danger-light);
+            color: #b91c1c;
+            border: 1px solid #fecaca;
+        }
+
+        .alert-success {
+            background: var(--success-light);
+            color: #047857;
+            border: 1px solid #a7f3d0;
+        }
+
+        /* Two-Column Grid */
+        .booking-grid {
+            display: grid;
+            grid-template-columns: 1.55fr 1fr;
+            gap: 28px;
+            align-items: start;
+        }
+
+        @media(max-width: 1080px) {
+            .booking-grid {
                 grid-template-columns: 1fr;
             }
         }
-        .form-card {
+
+        /* Cards */
+        .panel-card {
             background: #fff;
-            border-radius: 20px;
-            padding: 30px;
-            box-shadow: 0 4px 20px rgba(0,0,0,0.02);
+            border-radius: var(--radius-lg);
             border: 1px solid var(--slate-200);
-            margin-bottom: 25px;
+            box-shadow: var(--shadow-subtle);
+            padding: 26px;
+            margin-bottom: 24px;
+            transition: border-color 0.2s;
         }
-        .form-card h2 {
-            font-size: 20px;
+
+        .panel-card:hover {
+            border-color: var(--slate-300);
+        }
+
+        .card-heading {
+            font-size: 17px;
             font-weight: 800;
             color: var(--dark);
-            margin-top: 0;
-            margin-bottom: 20px;
+            margin: 0 0 20px 0;
+            padding-bottom: 14px;
             border-bottom: 1px solid var(--slate-100);
-            padding-bottom: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .card-heading .title-left {
             display: flex;
             align-items: center;
             gap: 10px;
         }
-        .form-card h2 i {
+
+        .card-heading .title-left i {
             color: var(--primary);
+            font-size: 18px;
         }
+
+        /* Form Controls */
         .form-row {
             display: grid;
             grid-template-columns: 1fr 1fr;
-            gap: 20px;
+            gap: 18px;
+            margin-bottom: 18px;
         }
-        @media(max-width: 600px) {
+
+        @media(max-width: 640px) {
             .form-row {
                 grid-template-columns: 1fr;
             }
         }
+
         .form-group {
-            margin-bottom: 20px;
+            margin-bottom: 18px;
         }
+
         .form-group label {
             display: block;
-            margin-bottom: 8px;
+            margin-bottom: 7px;
             font-size: 13px;
             font-weight: 700;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-            color: var(--slate-600);
+            color: var(--slate-700);
         }
-        .form-group input,
-        .form-group select,
-        .form-group textarea {
+
+        .form-group label small {
+            font-weight: 500;
+            color: var(--slate-400);
+        }
+
+        .input-wrap {
+            position: relative;
+        }
+
+        .input-wrap i {
+            position: absolute;
+            left: 14px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: var(--slate-400);
+            font-size: 15px;
+            pointer-events: none;
+        }
+
+        .field-input, .field-select, .field-textarea {
             width: 100%;
-            height: 48px;
+            box-sizing: border-box;
+            height: 46px;
             border: 1px solid var(--slate-200);
-            border-radius: 12px;
-            padding: 0 16px;
+            border-radius: var(--radius-md);
+            padding: 0 14px;
             outline: none;
             font-size: 14px;
+            font-family: inherit;
             color: var(--slate-800);
-            background: var(--slate-50);
+            background: #fff;
             transition: all 0.2s ease;
         }
-        .form-group input:focus,
-        .form-group select:focus,
-        .form-group textarea:focus {
+
+        .input-wrap .field-input {
+            padding-left: 42px;
+        }
+
+        .field-textarea {
+            height: auto;
+            min-height: 90px;
+            padding: 12px 14px;
+            resize: vertical;
+        }
+
+        .field-input:focus, .field-select:focus, .field-textarea:focus {
             border-color: var(--primary);
             background: #fff;
-            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
         }
-        .form-group textarea {
-            height: auto !important;
-            padding: 12px 16px !important;
-        }
-        .room-checkbox-label {
-            display: flex;
+
+        /* Stay Duration Pill */
+        .nights-pill {
+            background: var(--primary-light);
+            color: var(--primary);
+            padding: 5px 12px;
+            border-radius: 20px;
+            font-size: 13px;
+            font-weight: 700;
+            display: inline-flex;
             align-items: center;
-            gap: 10px;
-            background: var(--slate-50);
-            border: 1px solid var(--slate-200);
-            padding: 14px;
-            border-radius: 12px;
-            cursor: pointer;
-            transition: all 0.2s ease;
+            gap: 6px;
         }
-        .room-checkbox-label:hover {
-            border-color: var(--slate-300);
-        }
-        .room-checkbox-label input[type="checkbox"] {
-            width: 20px;
-            height: 20px;
-            cursor: pointer;
-            accent-color: var(--primary);
-        }
+
+        /* Room Cards Grid */
         .rooms-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-            gap: 15px;
-            margin-top: 10px;
+            grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+            gap: 16px;
+            margin-top: 14px;
         }
-        .alert-error {
-            background: #fee2e2;
-            color: #dc2626;
-            padding: 16px 20px;
-            border-radius: 12px;
-            font-weight: 600;
-            margin-bottom: 25px;
+
+        .room-card-label {
+            position: relative;
+            background: var(--slate-50);
+            border: 2px solid var(--slate-200);
+            border-radius: var(--radius-md);
+            overflow: hidden;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .room-card-label:hover {
+            border-color: var(--slate-300);
+            transform: translateY(-2px);
+            box-shadow: 0 6px 15px rgba(0,0,0,0.04);
+        }
+
+        .room-card-label.selected {
+            border-color: var(--primary);
+            background: #fff;
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+        }
+
+        .room-card-label.booked {
+            opacity: 0.55;
+            cursor: not-allowed;
+            filter: grayscale(0.6);
+            pointer-events: none;
+            background: #f1f5f9;
+        }
+
+        .room-card-image {
+            height: 120px;
+            width: 100%;
+            background: #e2e8f0;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .room-card-image img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transition: transform 0.3s;
+        }
+
+        .room-card-label:hover .room-card-image img {
+            transform: scale(1.05);
+        }
+
+        .room-card-badge {
+            position: absolute;
+            top: 8px;
+            left: 8px;
+            background: rgba(15, 23, 42, 0.75);
+            backdrop-filter: blur(4px);
+            color: #fff;
+            font-size: 11px;
+            font-weight: 700;
+            padding: 3px 8px;
+            border-radius: 6px;
+        }
+
+        .room-select-checkbox {
+            position: absolute;
+            top: 8px;
+            right: 8px;
+            width: 22px;
+            height: 22px;
+            accent-color: var(--primary);
+            cursor: pointer;
+            z-index: 2;
+        }
+
+        .room-card-body {
+            padding: 12px 14px;
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+
+        .room-card-name {
+            font-size: 14px;
+            font-weight: 700;
+            color: var(--dark);
+            margin-bottom: 4px;
+            line-height: 1.3;
+        }
+
+        .room-card-specs {
             display: flex;
             align-items: center;
             gap: 10px;
+            font-size: 12px;
+            color: var(--slate-500);
+            margin-bottom: 10px;
         }
-        .btn-submit {
+
+        .room-card-footer {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding-top: 8px;
+            border-top: 1px dashed var(--slate-200);
+        }
+
+        .room-card-price {
+            font-size: 15px;
+            font-weight: 800;
+            color: var(--primary);
+        }
+
+        .room-card-price small {
+            font-size: 11px;
+            font-weight: 500;
+            color: var(--slate-400);
+        }
+
+        .avail-status-tag {
+            font-size: 11px;
+            font-weight: 700;
+            padding: 2px 7px;
+            border-radius: 6px;
+        }
+
+        .avail-status-tag.available {
+            background: var(--success-light);
+            color: var(--success);
+        }
+
+        .avail-status-tag.booked {
+            background: var(--danger-light);
+            color: var(--danger);
+        }
+
+        /* Sticky Summary Card */
+        .sticky-summary {
+            position: sticky;
+            top: 24px;
+        }
+
+        .summary-card {
+            background: #fff;
+            border-radius: var(--radius-lg);
+            border: 1px solid var(--slate-200);
+            box-shadow: var(--shadow-card);
+            padding: 26px;
+        }
+
+        .summary-room-chips {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-bottom: 16px;
+            min-height: 28px;
+        }
+
+        .summary-chip {
+            background: var(--primary-light);
+            color: var(--primary);
+            font-size: 12px;
+            font-weight: 700;
+            padding: 4px 10px;
+            border-radius: 20px;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .summary-chip .chip-remove {
+            cursor: pointer;
+            opacity: 0.7;
+        }
+
+        .summary-chip .chip-remove:hover {
+            opacity: 1;
+        }
+
+        .bill-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 12px;
+            font-size: 14px;
+            color: var(--slate-600);
+        }
+
+        .bill-row strong {
+            color: var(--dark);
+        }
+
+        .bill-divider {
+            height: 1px;
+            background: var(--slate-200);
+            margin: 16px 0;
+        }
+
+        .total-display-box {
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+            border-radius: var(--radius-md);
+            padding: 18px 20px;
+            color: #fff;
+            margin: 18px 0;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .total-display-box .lbl {
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--slate-300);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .total-display-box .val {
+            font-size: 26px;
+            font-weight: 800;
+            color: #38bdf8;
+        }
+
+        .quick-pay-chips {
+            display: flex;
+            gap: 8px;
+            margin-top: 6px;
+        }
+
+        .quick-pay-btn {
+            background: var(--slate-100);
+            border: 1px solid var(--slate-200);
+            border-radius: 8px;
+            padding: 4px 10px;
+            font-size: 12px;
+            font-weight: 700;
+            color: var(--slate-700);
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .quick-pay-btn:hover {
+            background: var(--primary-light);
+            border-color: var(--primary);
+            color: var(--primary);
+        }
+
+        .coupon-box {
+            display: flex;
+            gap: 8px;
+        }
+
+        .btn-apply-coupon {
+            background: var(--slate-800);
+            color: #fff;
+            border: none;
+            border-radius: var(--radius-md);
+            padding: 0 16px;
+            font-size: 13px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: background 0.2s;
+            white-space: nowrap;
+        }
+
+        .btn-apply-coupon:hover {
+            background: var(--dark);
+        }
+
+        .coupon-feedback {
+            font-size: 12px;
+            margin-top: 5px;
+            font-weight: 600;
+            display: none;
+        }
+
+        .btn-submit-booking {
+            width: 100%;
+            height: 52px;
             background: var(--primary);
             color: #fff;
             border: none;
-            border-radius: 12px;
-            height: 52px;
-            width: 100%;
-            font-weight: 700;
-            font-size: 15px;
-            cursor: pointer;
-            transition: all 0.2s ease;
-            box-shadow: 0 4px 12px rgba(37,99,235,0.2);
+            border-radius: var(--radius-md);
+            font-size: 16px;
+            font-weight: 800;
             display: flex;
             align-items: center;
             justify-content: center;
             gap: 10px;
+            cursor: pointer;
+            box-shadow: 0 4px 14px rgba(37, 99, 235, 0.3);
+            transition: all 0.2s ease;
+            margin-top: 20px;
         }
-        .btn-submit:hover {
+
+        .btn-submit-booking:hover {
             background: var(--primary-hover);
-            box-shadow: 0 6px 15px rgba(37,99,235,0.3);
+            transform: translateY(-1px);
+            box-shadow: 0 6px 18px rgba(37, 99, 235, 0.4);
         }
-        .night-badge {
-            background: var(--primary);
-            color: #fff;
-            padding: 4px 10px;
-            border-radius: 8px;
-            font-size: 12px;
-            font-weight: 700;
-            display: inline-block;
-            margin-left: 10px;
+
+        .sms-switch-label {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--slate-700);
+            cursor: pointer;
+            margin-top: 14px;
+            background: var(--slate-50);
+            padding: 10px 14px;
+            border-radius: var(--radius-md);
+            border: 1px solid var(--slate-200);
+        }
+
+        .sms-switch-label input[type="checkbox"] {
+            width: 18px;
+            height: 18px;
+            accent-color: var(--primary);
+        }
+
+        .tag-suggestions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-top: 8px;
+        }
+
+        .tag-pill {
+            background: var(--slate-100);
+            color: var(--slate-600);
+            padding: 3px 8px;
+            border-radius: 6px;
+            font-size: 11px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+
+        .tag-pill:hover {
+            background: var(--primary-light);
+            color: var(--primary);
         }
     </style>
 </head>
@@ -284,286 +880,455 @@ Bondhu Travel";
 <?php include 'header.php'; ?>
 
 <div class="main">
-    <div class="page">
+    <div class="page-container">
         
-        <div class="page-top">
-            <div class="page-title">
-                <h1>Create New Booking</h1>
-                <p>Add resort reservations directly on behalf of customers</p>
+        <!-- Header -->
+        <div class="page-header-row">
+            <div class="header-title-area">
+                <h1>
+                    <i class="fa-solid fa-calendar-plus" style="color: var(--primary);"></i>
+                    Create New Reservation
+                    <span class="header-tag"><i class="fa-solid fa-shield-check"></i> Direct Admin Booking</span>
+                </h1>
+                <p>Register customer reservations directly into Bondhu Travel database with instant availability validation</p>
             </div>
             <div>
-                <a href="bookings.php" class="btn btn-invoice" style="font-size: 14px; padding: 12px 20px; border-radius: 10px;">
-                    <i class="fa-solid fa-arrow-left"></i> Back to Bookings
+                <a href="bookings.php" class="btn-cta btn-cta-outline">
+                    <i class="fa-solid fa-arrow-left"></i> Back to All Bookings
                 </a>
             </div>
         </div>
 
+        <!-- Alert messages -->
         <?php if (!empty($error_msg)): ?>
-            <div class="alert-error">
-                <i class="fa-solid fa-circle-exclamation"></i>
-                <span><?= htmlspecialchars($error_msg) ?></span>
+            <div class="alert-box alert-danger">
+                <i class="fa-solid fa-circle-exclamation" style="font-size: 18px;"></i>
+                <div>
+                    <strong>Action Required:</strong> <?php echo htmlspecialchars($error_msg); ?>
+                </div>
             </div>
         <?php endif; ?>
 
-        <form method="POST" id="bookingForm">
-            <div class="form-container">
+        <?php if (!empty($success_msg)): ?>
+            <div class="alert-box alert-success">
+                <i class="fa-solid fa-circle-check" style="font-size: 18px;"></i>
+                <div>
+                    <strong>Success:</strong> <?php echo htmlspecialchars($success_msg); ?>
+                </div>
+            </div>
+        <?php endif; ?>
+
+        <!-- Form start -->
+        <form method="POST" id="bookingForm" autocomplete="off">
+            <input type="hidden" name="create_booking" value="1">
+            <div class="booking-grid">
                 
-                <!-- LEFT COLUMN -->
+                <!-- LEFT COLUMN: Guest & Room Info -->
                 <div>
                     
-                    <!-- Guest Details Card -->
-                    <div class="form-card">
-                        <h2><i class="fa-solid fa-user"></i> Guest Information</h2>
-                        
+                    <!-- 1. Guest Information Card -->
+                    <div class="panel-card">
+                        <div class="card-heading">
+                            <div class="title-left">
+                                <i class="fa-solid fa-user-tag"></i>
+                                <span>Guest Details</span>
+                            </div>
+                            <span style="font-size: 12px; font-weight: 600; color: var(--slate-400);">* Required</span>
+                        </div>
+
                         <div class="form-row">
                             <div class="form-group">
                                 <label for="name">Full Name *</label>
-                                <input type="text" name="name" id="name" placeholder="Enter guest's full name" required>
-                            </div>
-                            <div class="form-group">
-                                <label for="phone">Phone Number *</label>
-                                <input type="text" name="phone" id="phone" placeholder="Enter guest's phone number" required>
-                            </div>
-                        </div>
-                        
-                        <div class="form-group" style="width: 50%; padding-right: 10px;">
-                            <label for="guests">Total Guests *</label>
-                            <input type="number" name="guests" id="guests" value="1" min="1" required>
-                        </div>
-                    </div>
-                    
-                    <!-- Booking Dates & Rooms Card -->
-                    <div class="form-card">
-                        <h2>
-                            <i class="fa-solid fa-calendar-days"></i> Dates & Rooms
-                            <span class="night-badge" id="nights-display">0 Nights</span>
-                        </h2>
-                        
-                        <div class="form-row">
-                            <div class="form-group">
-                                <label for="checkin">Check-in Date *</label>
-                                <input type="text" name="checkin" id="checkin" placeholder="Select check-in date" required>
-                            </div>
-                            <div class="form-group">
-                                <label for="checkout">Check-out Date *</label>
-                                <input type="text" name="checkout" id="checkout" placeholder="Select check-out date" required>
-                            </div>
-                        </div>
-                        
-                        <div class="form-group" style="margin-top: 10px;">
-                            <label>Select Rooms / Cottages *</label>
-                            <?php if (count($active_rooms) > 0): ?>
-                                <div class="rooms-grid">
-                                    <?php foreach ($active_rooms as $room): ?>
-                                        <label class="room-checkbox-label" id="room_label_<?= $room['id'] ?>">
-                                            <input type="checkbox" name="rooms[]" value="<?= $room['id'] ?>" class="room-cb" data-price="<?= $room['price'] ?>">
-                                            <div>
-                                                <div style="font-weight: 700; font-size: 13px; color: var(--dark);"><?= htmlspecialchars($room['name']) ?></div>
-                                                <div style="font-size: 11px; color: var(--primary); font-weight: 700;">৳<?= number_format($room['price']) ?> / night</div>
-                                            </div>
-                                        </label>
-                                    <?php endforeach; ?>
+                                <div class="input-wrap">
+                                    <i class="fa-solid fa-user"></i>
+                                    <input type="text" name="name" id="name" class="field-input" placeholder="e.g. Nur Hossain" required value="<?php echo htmlspecialchars($_POST['name'] ?? ''); ?>">
                                 </div>
-                            <?php else: ?>
-                                <p style="color: var(--danger); font-weight: 700; margin-top: 10px;">No active rooms found in the database. Please add rooms first.</p>
-                            <?php endif; ?>
-                        </div>
-                    </div>
-                    
-                </div>
-                
-                <!-- RIGHT COLUMN -->
-                <div>
-                    
-                    <!-- Pricing & Status Card -->
-                    <div class="form-card">
-                        <h2><i class="fa-solid fa-file-invoice-dollar"></i> Booking Status & Pricing</h2>
-                        
-                        <div class="form-group">
-                            <label for="status">Booking Status</label>
-                            <select name="status" id="status" style="font-weight: 700;">
-                                <option value="pending">Pending</option>
-                                <option value="confirmed" selected>Confirmed</option>
-                            </select>
-                        </div>
-                        
-                        <div class="form-group">
-                            <label for="subtotal">Subtotal (৳)</label>
-                            <input type="number" name="subtotal" id="subtotal" value="0" step="0.01">
-                        </div>
-                        
-                        <div class="form-row">
-                            <div class="form-group">
-                                <label for="resort_discount">Resort Discount (৳)</label>
-                                <input type="number" name="resort_discount" id="resort_discount" value="0" step="0.01">
                             </div>
                             <div class="form-group">
-                                <label for="coupon_discount">Coupon Discount (৳)</label>
-                                <input type="number" name="coupon_discount" id="coupon_discount" value="0" step="0.01">
-                            </div>
-                        </div>
-                        
-                        <div class="form-row">
-                            <div class="form-group">
-                                <label for="coupon_code">Coupon Code</label>
-                                <input type="text" name="coupon_code" id="coupon_code" placeholder="Optional">
-                            </div>
-                            <div class="form-group">
-                                <label for="tax_amount">Tax Amount (৳)</label>
-                                <input type="number" name="tax_amount" id="tax_amount" value="0" step="0.01">
-                            </div>
-                        </div>
-                        
-                        <div class="form-row">
-                            <div class="form-group">
-                                <label for="total">Grand Total (৳)</label>
-                                <input type="number" name="total" id="total" value="0" step="0.01" style="font-weight: 800; color: var(--success);">
-                            </div>
-                            <div class="form-group">
-                                <label for="advance">Advance Payment (৳)</label>
-                                <input type="number" name="advance" id="advance" value="0" step="0.01">
+                                <label for="phone">Phone Number * <small>(BD Mobile)</small></label>
+                                <div class="input-wrap">
+                                    <i class="fa-solid fa-phone"></i>
+                                    <input type="text" name="phone" id="phone" class="field-input" placeholder="e.g. 01712345678" required value="<?php echo htmlspecialchars($_POST['phone'] ?? ''); ?>">
+                                </div>
                             </div>
                         </div>
 
                         <div class="form-row">
                             <div class="form-group">
-                                <label for="due">Due Amount (৳)</label>
-                                <input type="number" name="due" id="due" value="0" step="0.01" style="font-weight: 800; color: var(--warning);">
+                                <label for="guests">Total Guests</label>
+                                <div class="input-wrap">
+                                    <i class="fa-solid fa-users"></i>
+                                    <input type="number" name="guests" id="guests" class="field-input" min="1" max="50" value="<?php echo htmlspecialchars($_POST['guests'] ?? '2'); ?>" required>
+                                </div>
                             </div>
                             <div class="form-group">
-                                <label for="payment_method">Payment Method</label>
-                                <select name="payment_method" id="payment_method">
-                                    <option value="Cash">Cash</option>
-                                    <option value="bKash">bKash</option>
-                                    <option value="Nagad">Nagad</option>
-                                    <option value="Rocket">Rocket</option>
-                                    <option value="Bank Transfer">Bank Transfer</option>
-                                    <option value="Card">Card</option>
-                                    <option value="Other">Other</option>
-                                </select>
+                                <label for="guest_email">Email Address <small>(Optional)</small></label>
+                                <div class="input-wrap">
+                                    <i class="fa-solid fa-envelope"></i>
+                                    <input type="email" id="guest_email" class="field-input" placeholder="guest@example.com">
+                                </div>
                             </div>
                         </div>
-                        
-                        <div class="form-group">
-                            <label for="note">Note / Remarks</label>
-                            <textarea name="note" id="note" rows="3" placeholder="Add custom comments or notes here..."></textarea>
+
+                        <div class="form-group" style="margin-bottom: 0;">
+                            <label for="note">Special Requests & Remarks <small>(Internal & Voucher Note)</small></label>
+                            <textarea name="note" id="note" class="field-textarea" placeholder="Add room preferences, sea-view requirements, decorations, or guest demands..."><?php echo htmlspecialchars($_POST['note'] ?? ''); ?></textarea>
+                            <div class="tag-suggestions">
+                                <span class="tag-pill" onclick="appendNote('Sea-Facing Room')">+ Sea-Facing</span>
+                                <span class="tag-pill" onclick="appendNote('Honeymoon Bed Decoration')">+ Honeymoon Decor</span>
+                                <span class="tag-pill" onclick="appendNote('Late Check-in')">+ Late Check-in</span>
+                                <span class="tag-pill" onclick="appendNote('Extra Mattress Needed')">+ Extra Mattress</span>
+                                <span class="tag-pill" onclick="appendNote('Airport / Ship Pickup')">+ Pickup Required</span>
+                            </div>
                         </div>
-                        
-                        <button type="submit" name="create_booking" class="btn-submit">
-                            <i class="fa-solid fa-calendar-check"></i> Complete Booking
-                        </button>
                     </div>
-                    
+
+                    <!-- 2. Stay Dates & Room Selection Card -->
+                    <div class="panel-card">
+                        <div class="card-heading">
+                            <div class="title-left">
+                                <i class="fa-solid fa-calendar-days"></i>
+                                <span>Stay Schedule & Room Inventory</span>
+                            </div>
+                            <div class="nights-pill" id="nightsBadge">
+                                <i class="fa-solid fa-moon"></i>
+                                <span id="nightsText">1 Night</span>
+                            </div>
+                        </div>
+
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="checkin">Check-in Date *</label>
+                                <div class="input-wrap">
+                                    <i class="fa-solid fa-calendar-arrow-down"></i>
+                                    <input type="text" name="checkin" id="checkin" class="field-input" placeholder="Select check-in date" required value="<?php echo htmlspecialchars($_POST['checkin'] ?? date('Y-m-d')); ?>">
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label for="checkout">Check-out Date *</label>
+                                <div class="input-wrap">
+                                    <i class="fa-solid fa-calendar-arrow-up"></i>
+                                    <input type="text" name="checkout" id="checkout" class="field-input" placeholder="Select check-out date" required value="<?php echo htmlspecialchars($_POST['checkout'] ?? date('Y-m-d', strtotime('+1 day'))); ?>">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Room Selector Header -->
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 10px; margin-bottom: 6px;">
+                            <label style="font-size: 13px; font-weight: 700; color: var(--slate-700); margin: 0;">
+                                Select Rooms / Cottages * <small>(Click card to select)</small>
+                            </label>
+                            <span id="selectedRoomsCountText" style="font-size: 12px; font-weight: 700; color: var(--primary);">0 Selected</span>
+                        </div>
+
+                        <!-- Rooms Cards Grid -->
+                        <?php if (!empty($active_rooms)): ?>
+                            <div class="rooms-grid">
+                                <?php foreach ($active_rooms as $room): 
+                                    $thumbSrc = get_admin_room_thumb($room['id'], $room['image']);
+                                ?>
+                                    <label class="room-card-label" id="room_card_<?php echo $room['id']; ?>">
+                                        <div class="room-card-image">
+                                            <img src="<?php echo $thumbSrc; ?>" alt="<?php echo htmlspecialchars($room['name']); ?>" onerror="this.onerror=null;this.src='../../assets/images/placeholder.jpg';">
+                                            <span class="room-card-badge">#<?php echo $room['id']; ?></span>
+                                            <input type="checkbox" name="rooms[]" value="<?php echo $room['id']; ?>" class="room-select-checkbox room-cb" data-id="<?php echo $room['id']; ?>" data-name="<?php echo htmlspecialchars($room['name']); ?>" data-price="<?php echo $room['price']; ?>" <?php if (isset($_POST['rooms']) && in_array($room['id'], $_POST['rooms'])) echo 'checked'; ?>>
+                                        </div>
+                                        <div class="room-card-body">
+                                            <div>
+                                                <div class="room-card-name"><?php echo htmlspecialchars($room['name']); ?></div>
+                                                <div class="room-card-specs">
+                                                    <span><i class="fa-solid fa-user-group"></i> Max <?php echo (int)($room['max_guest'] ?? 2); ?></span>
+                                                    <span><i class="fa-solid fa-bed"></i> <?php echo htmlspecialchars($room['bed_type'] ?? 'Double Bed'); ?></span>
+                                                </div>
+                                            </div>
+                                            <div class="room-card-footer">
+                                                <div class="room-card-price">
+                                                    ৳<?php echo number_format($room['price']); ?><small>/night</small>
+                                                </div>
+                                                <span class="avail-status-tag available" id="avail_tag_<?php echo $room['id']; ?>">
+                                                    <i class="fa-solid fa-circle-check"></i> Available
+                                                </span>
+                                            </div>
+                                        </div>
+                                    </label>
+                                <?php endforeach; ?>
+                            </div>
+                        <?php else: ?>
+                            <div style="background: var(--warning-light); border: 1px dashed var(--warning); padding: 20px; border-radius: 12px; text-align: center; color: var(--slate-700); margin-top: 15px;">
+                                <i class="fa-solid fa-triangle-exclamation" style="font-size: 24px; color: var(--warning); margin-bottom: 8px;"></i>
+                                <p style="margin: 0; font-weight: 700;">No active rooms found in the inventory database.</p>
+                                <p style="margin: 4px 0 0 0; font-size: 13px;"><a href="rooms.php" style="color: var(--primary); font-weight: 700;">Click here to add rooms</a> first.</p>
+                            </div>
+                        <?php endif; ?>
+                    </div>
+
                 </div>
-                
+
+                <!-- RIGHT COLUMN: Sticky Billing & Summary -->
+                <div class="sticky-summary">
+                    <div class="summary-card">
+                        
+                        <div class="card-heading">
+                            <div class="title-left">
+                                <i class="fa-solid fa-file-invoice-dollar"></i>
+                                <span>Reservation Billing</span>
+                            </div>
+                            <span class="badge" style="background: var(--primary-light); color: var(--primary); font-weight: 700; padding: 4px 10px; border-radius: 8px; font-size: 12px;">Auto Calculate</span>
+                        </div>
+
+                        <!-- Status Selector -->
+                        <div class="form-group">
+                            <label for="status">Booking Confirmation Status</label>
+                            <select name="status" id="status" class="field-select" style="font-weight: 700;">
+                                <option value="confirmed" selected>Confirmed (Reserved & Locked)</option>
+                                <option value="pending">Pending (Awaiting Deposit)</option>
+                            </select>
+                        </div>
+
+                        <!-- Selected Rooms Preview Chips -->
+                        <div>
+                            <label style="display:block; margin-bottom: 6px; font-size: 12px; font-weight: 700; color: var(--slate-500); text-transform: uppercase;">Selected Rooms</label>
+                            <div class="summary-room-chips" id="selectedRoomsChips">
+                                <span style="font-size: 13px; color: var(--slate-400); font-style: italic;">No rooms selected yet</span>
+                            </div>
+                        </div>
+
+                        <div class="bill-divider"></div>
+
+                        <!-- Subtotal -->
+                        <div class="form-group">
+                            <div class="bill-row" style="margin-bottom: 4px;">
+                                <span>Room Subtotal</span>
+                                <span id="subtotalDisplay" style="font-weight: 700; color: var(--dark);">৳0.00</span>
+                            </div>
+                            <input type="number" name="subtotal" id="subtotal" class="field-input" value="<?php echo htmlspecialchars($_POST['subtotal'] ?? '0'); ?>" step="0.01">
+                        </div>
+
+                        <!-- Coupon Code Verification -->
+                        <div class="form-group">
+                            <label for="coupon_code">Coupon Code <small>(Optional Promo)</small></label>
+                            <div class="coupon-box">
+                                <div class="input-wrap" style="flex: 1;">
+                                    <i class="fa-solid fa-ticket"></i>
+                                    <input type="text" name="coupon_code" id="coupon_code" class="field-input" placeholder="e.g. BONDHU20" value="<?php echo htmlspecialchars($_POST['coupon_code'] ?? ''); ?>" style="text-transform: uppercase;">
+                                </div>
+                                <button type="button" class="btn-apply-coupon" id="btnApplyCoupon" onclick="verifyCoupon()">
+                                    Apply
+                                </button>
+                            </div>
+                            <div id="couponFeedback" class="coupon-feedback"></div>
+                            <input type="hidden" name="coupon_discount" id="coupon_discount" value="<?php echo htmlspecialchars($_POST['coupon_discount'] ?? '0'); ?>">
+                        </div>
+
+                        <!-- Discount & Tax Row -->
+                        <div class="form-row" style="margin-bottom: 12px;">
+                            <div class="form-group" style="margin-bottom: 0;">
+                                <label for="resort_discount">Resort / Flat Discount (৳)</label>
+                                <input type="number" name="resort_discount" id="resort_discount" class="field-input" value="<?php echo htmlspecialchars($_POST['resort_discount'] ?? '0'); ?>" step="0.01">
+                            </div>
+                            <div class="form-group" style="margin-bottom: 0;">
+                                <label for="tax_amount">Tax / Service Charge (৳)</label>
+                                <input type="number" name="tax_amount" id="tax_amount" class="field-input" value="<?php echo htmlspecialchars($_POST['tax_amount'] ?? '0'); ?>" step="0.01">
+                            </div>
+                        </div>
+
+                        <!-- Grand Total Display Box -->
+                        <div class="total-display-box">
+                            <div>
+                                <div class="lbl">Grand Total</div>
+                                <small style="color: var(--slate-400); font-size: 11px;">Inclusive of all charges</small>
+                            </div>
+                            <div class="val" id="grandTotalDisplay">৳0</div>
+                        </div>
+                        <input type="hidden" name="total" id="total" value="<?php echo htmlspecialchars($_POST['total'] ?? '0'); ?>">
+                        <input type="hidden" name="discount" id="discount" value="0">
+
+                        <!-- Advance Payment -->
+                        <div class="form-group">
+                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                                <label for="advance" style="margin: 0;">Advance Received (৳)</label>
+                                <div class="quick-pay-chips">
+                                    <button type="button" class="quick-pay-btn" onclick="setAdvancePercent(0.2)">20%</button>
+                                    <button type="button" class="quick-pay-btn" onclick="setAdvancePercent(0.5)">50%</button>
+                                    <button type="button" class="quick-pay-btn" onclick="setAdvancePercent(1.0)">Full</button>
+                                </div>
+                            </div>
+                            <input type="number" name="advance" id="advance" class="field-input" value="<?php echo htmlspecialchars($_POST['advance'] ?? '0'); ?>" step="0.01" style="font-weight: 700; color: var(--success);">
+                        </div>
+
+                        <!-- Due Balance -->
+                        <div class="form-group">
+                            <label for="due">Outstanding Balance (Due Amount ৳)</label>
+                            <input type="number" name="due" id="due" class="field-input" value="<?php echo htmlspecialchars($_POST['due'] ?? '0'); ?>" step="0.01" readonly style="font-weight: 800; background: var(--slate-50); color: var(--warning);">
+                        </div>
+
+                        <!-- Payment Method -->
+                        <div class="form-group">
+                            <label for="payment_method">Payment Channel *</label>
+                            <select name="payment_method" id="payment_method" class="field-select" required>
+                                <option value="bKash" selected>bKash (Mobile Financial Services)</option>
+                                <option value="Nagad">Nagad</option>
+                                <option value="Rocket">Rocket</option>
+                                <option value="Cash">Cash at Counter</option>
+                                <option value="Bank Transfer">Bank Wire / Deposit</option>
+                                <option value="Card">POS / Credit Card</option>
+                                <option value="Other">Other / Complimentary</option>
+                            </select>
+                        </div>
+
+                        <!-- SMS Notification Toggle -->
+                        <label class="sms-switch-label">
+                            <input type="checkbox" name="send_sms" id="send_sms" checked>
+                            <span>
+                                <i class="fa-solid fa-comment-sms" style="color: var(--primary); margin-right: 4px;"></i>
+                                Send Instant SMS Confirmation to Guest
+                            </span>
+                        </label>
+
+                        <!-- Submit Button -->
+                        <button type="submit" name="create_booking" class="btn-submit-booking" id="btnSubmit">
+                            <i class="fa-solid fa-calendar-check"></i>
+                            <span>Complete & Confirm Booking</span>
+                        </button>
+
+                    </div>
+                </div>
+
             </div>
         </form>
 
     </div>
 </div>
 
+<!-- Flatpickr JS -->
 <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+
 <script>
+    // Sidebar Toggle
     const toggleBtn = document.getElementById('toggle-btn');
     const sidebar = document.getElementById('sidebar');
     const topbar = document.querySelector('.topbar');
     const main = document.querySelector('.main');
     
     if (toggleBtn) {
-        toggleBtn.onclick = function(){
+        toggleBtn.onclick = function() {
             sidebar.classList.toggle('close');
             topbar.classList.toggle('expand');
             main.classList.toggle('expand');
-        }
+        };
     }
 
-    // Initialize Flatpickr
+    // Flatpickr Setup
     const checkinPicker = flatpickr("#checkin", {
         dateFormat: "Y-m-d",
         minDate: "today",
-        onChange: function(selectedDates, dateStr, instance) {
-            checkoutPicker.set("minDate", dateStr || "today");
-            updateRoomAvailability();
+        onChange: function(selectedDates, dateStr) {
+            if (dateStr) {
+                const nextDay = new Date(selectedDates[0]);
+                nextDay.setDate(nextDay.getDate() + 1);
+                checkoutPicker.set("minDate", nextDay);
+                
+                // If checkout is now before checkin, advance it
+                const curOut = checkoutPicker.selectedDates[0];
+                if (!curOut || curOut <= selectedDates[0]) {
+                    checkoutPicker.setDate(nextDay, true);
+                }
+            }
+            updateAvailabilityAndCalculate();
         }
     });
 
     const checkoutPicker = flatpickr("#checkout", {
         dateFormat: "Y-m-d",
         minDate: "today",
-        onChange: updateRoomAvailability
+        onChange: function() {
+            updateAvailabilityAndCalculate();
+        }
     });
 
-    // Check availability dynamically via AJAX
-    function updateRoomAvailability() {
+    // Helper to append preset notes
+    function appendNote(tag) {
+        const noteArea = document.getElementById('note');
+        if (noteArea.value.trim() === '') {
+            noteArea.value = tag;
+        } else if (!noteArea.value.includes(tag)) {
+            noteArea.value += ', ' + tag;
+        }
+        noteArea.focus();
+    }
+
+    // Check Availability via AJAX
+    function updateAvailabilityAndCalculate() {
         const checkinVal = document.getElementById('checkin').value;
         const checkoutVal = document.getElementById('checkout').value;
-        
+
         if (!checkinVal || !checkoutVal) {
-            // Keep all rooms visible/available by default
-            document.querySelectorAll('.room-checkbox-label').forEach(label => {
-                label.style.display = 'flex';
-                const input = label.querySelector('.room-cb');
-                input.disabled = false;
-            });
-            calculatePricing();
+            calculateStayAndBill();
             return;
         }
-        
-        fetch(`get_available_rooms.php?checkin=${checkinVal}&checkout=${checkoutVal}`)
+
+        fetch(`get_available_rooms.php?checkin=${encodeURIComponent(checkinVal)}&checkout=${encodeURIComponent(checkoutVal)}`)
             .then(res => res.json())
             .then(bookedIds => {
-                document.querySelectorAll('.room-checkbox-label').forEach(label => {
-                    const input = label.querySelector('.room-cb');
-                    const roomId = parseInt(input.value);
-                    
+                if (!Array.isArray(bookedIds)) bookedIds = [];
+
+                document.querySelectorAll('.room-card-label').forEach(card => {
+                    const cb = card.querySelector('.room-cb');
+                    const roomId = parseInt(cb.value);
+                    const availTag = document.getElementById('avail_tag_' + roomId);
+
                     if (bookedIds.includes(roomId)) {
-                        // Room is booked! Hide it
-                        label.style.display = 'none';
-                        
-                        // If it was checked, uncheck it
-                        if (input.checked) {
-                            input.checked = false;
-                            label.style.borderColor = 'var(--slate-200)';
-                            label.style.background = 'var(--slate-50)';
+                        // Booked
+                        card.classList.add('booked');
+                        cb.disabled = true;
+                        if (cb.checked) {
+                            cb.checked = false;
+                            card.classList.remove('selected');
+                        }
+                        if (availTag) {
+                            availTag.className = 'avail-status-tag booked';
+                            availTag.innerHTML = '<i class="fa-solid fa-lock"></i> Booked';
                         }
                     } else {
-                        label.style.display = 'flex';
-                        input.disabled = false;
+                        // Available
+                        card.classList.remove('booked');
+                        cb.disabled = false;
+                        if (availTag) {
+                            availTag.className = 'avail-status-tag available';
+                            availTag.innerHTML = '<i class="fa-solid fa-circle-check"></i> Available';
+                        }
                     }
                 });
-                
-                // Recalculate pricing
-                calculatePricing();
+
+                calculateStayAndBill();
             })
             .catch(err => {
                 console.error("Error fetching room availability:", err);
-                calculatePricing();
+                calculateStayAndBill();
             });
     }
 
-    // Handle checkboxes highlight
+    // Handle Room Selection Clicks
     document.querySelectorAll('.room-cb').forEach(cb => {
         cb.addEventListener('change', function() {
-            const parent = document.getElementById('room_label_' + this.value);
-            if (parent) {
+            const card = document.getElementById('room_card_' + this.value);
+            if (card) {
                 if (this.checked) {
-                    parent.style.borderColor = 'var(--primary)';
-                    parent.style.background = 'rgba(37, 99, 235, 0.05)';
+                    card.classList.add('selected');
                 } else {
-                    parent.style.borderColor = 'var(--slate-200)';
-                    parent.style.background = 'var(--slate-50)';
+                    card.classList.remove('selected');
                 }
             }
-            calculatePricing();
+            calculateStayAndBill();
         });
     });
 
-    // Auto-calculate Pricing
-    function calculatePricing() {
+    // Calculate Nights, Subtotal, Grand Total, and Due
+    function calculateStayAndBill() {
         const checkinVal = document.getElementById('checkin').value;
         const checkoutVal = document.getElementById('checkout').value;
         
-        let nights = 0;
+        let nights = 1;
         if (checkinVal && checkoutVal) {
             const inDate = new Date(checkinVal + "T00:00:00");
             const outDate = new Date(checkoutVal + "T00:00:00");
@@ -572,54 +1337,141 @@ Bondhu Travel";
             }
         }
         
-        document.getElementById('nights-display').innerText = nights + ' Night' + (nights !== 1 ? 's' : '');
-        
+        // Update Nights Badge
+        document.getElementById('nightsText').innerText = nights + ' Night' + (nights > 1 ? 's' : '');
+
+        // Gather Selected Rooms
+        const checkedRooms = Array.from(document.querySelectorAll('.room-cb:checked'));
+        const chipsContainer = document.getElementById('selectedRoomsChips');
+        chipsContainer.innerHTML = '';
+
         let roomRateSum = 0;
-        document.querySelectorAll('.room-cb:checked').forEach(cb => {
-            roomRateSum += parseFloat(cb.dataset.price) || 0;
-        });
-        
-        const subtotal = roomRateSum * nights;
-        document.getElementById('subtotal').value = subtotal;
-        
-        updateTotalAndDue();
+
+        if (checkedRooms.length === 0) {
+            chipsContainer.innerHTML = '<span style="font-size: 13px; color: var(--slate-400); font-style: italic;">No rooms selected yet</span>';
+            document.getElementById('selectedRoomsCountText').innerText = '0 Selected';
+        } else {
+            document.getElementById('selectedRoomsCountText').innerText = `${checkedRooms.length} Selected`;
+            checkedRooms.forEach(cb => {
+                const name = cb.dataset.name;
+                const price = parseFloat(cb.dataset.price) || 0;
+                roomRateSum += price;
+
+                const chip = document.createElement('span');
+                chip.className = 'summary-chip';
+                chip.innerHTML = `${name} <i class="fa-solid fa-xmark chip-remove" onclick="uncheckRoom(${cb.value})"></i>`;
+                chipsContainer.appendChild(chip);
+            });
+        }
+
+        // Subtotal = (Rate of selected rooms) * nights
+        const computedSubtotal = roomRateSum * nights;
+        document.getElementById('subtotal').value = computedSubtotal.toFixed(2);
+        document.getElementById('subtotalDisplay').innerText = '৳' + computedSubtotal.toLocaleString();
+
+        updateFinalDue();
     }
 
-    function updateTotalAndDue() {
+    function uncheckRoom(roomId) {
+        const cb = document.querySelector(`.room-cb[value="${roomId}"]`);
+        if (cb) {
+            cb.checked = false;
+            const card = document.getElementById('room_card_' + roomId);
+            if (card) card.classList.remove('selected');
+            calculateStayAndBill();
+        }
+    }
+
+    // Live Coupon Verification
+    function verifyCoupon() {
+        const codeInput = document.getElementById('coupon_code');
+        const code = codeInput.value.trim();
+        const subtotal = parseFloat(document.getElementById('subtotal').value) || 0;
+        const feedback = document.getElementById('couponFeedback');
+
+        if (!code) {
+            feedback.style.display = 'block';
+            feedback.style.color = 'var(--danger)';
+            feedback.innerText = 'Please enter a coupon code first.';
+            return;
+        }
+
+        feedback.style.display = 'block';
+        feedback.style.color = 'var(--slate-500)';
+        feedback.innerText = 'Validating coupon...';
+
+        fetch(`check_coupon.php?code=${encodeURIComponent(code)}&subtotal=${encodeURIComponent(subtotal)}`)
+            .then(res => res.json())
+            .then(data => {
+                if (data.valid) {
+                    feedback.style.color = 'var(--success)';
+                    feedback.innerText = data.message;
+                    document.getElementById('coupon_discount').value = data.discount;
+                } else {
+                    feedback.style.color = 'var(--danger)';
+                    feedback.innerText = data.message;
+                    document.getElementById('coupon_discount').value = 0;
+                }
+                updateFinalDue();
+            })
+            .catch(err => {
+                feedback.style.color = 'var(--danger)';
+                feedback.innerText = 'Unable to check coupon at this moment.';
+            });
+    }
+
+    // Set Quick Advance Percentage
+    function setAdvancePercent(pct) {
+        const total = parseFloat(document.getElementById('total').value) || 0;
+        const advVal = Math.round(total * pct);
+        document.getElementById('advance').value = advVal;
+        updateFinalDue();
+    }
+
+    // Compute Grand Total and Outstanding Due
+    function updateFinalDue() {
         const subtotal = parseFloat(document.getElementById('subtotal').value) || 0;
         const resortDiscount = parseFloat(document.getElementById('resort_discount').value) || 0;
         const couponDiscount = parseFloat(document.getElementById('coupon_discount').value) || 0;
         const taxAmount = parseFloat(document.getElementById('tax_amount').value) || 0;
-        
-        const total = Math.max(0, subtotal - resortDiscount - couponDiscount + taxAmount);
-        document.getElementById('total').value = total;
-        
+
+        const totalDiscounts = resortDiscount + couponDiscount;
+        const grandTotal = Math.max(0, subtotal - totalDiscounts + taxAmount);
+
+        document.getElementById('total').value = grandTotal.toFixed(2);
+        document.getElementById('grandTotalDisplay').innerText = '৳' + grandTotal.toLocaleString();
+
         const advance = parseFloat(document.getElementById('advance').value) || 0;
-        const due = Math.max(0, total - advance);
-        document.getElementById('due').value = due;
+        const due = Math.max(0, grandTotal - advance);
+        document.getElementById('due').value = due.toFixed(2);
     }
 
-    ['subtotal', 'resort_discount', 'coupon_discount', 'tax_amount', 'advance'].forEach(id => {
-        document.getElementById(id).addEventListener('input', updateTotalAndDue);
+    // Input listeners for real-time recalculations
+    ['subtotal', 'resort_discount', 'tax_amount', 'advance'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) {
+            el.addEventListener('input', updateFinalDue);
+        }
     });
 
-    // Set conditional field requirements based on status
-    const statusSelect = document.getElementById('status');
-    function checkStatusFields() {
-        const isConfirmed = statusSelect.value === 'confirmed';
-        const advanceInput = document.getElementById('advance');
-        const paymentInput = document.getElementById('payment_method');
-        
-        if (isConfirmed) {
-            paymentInput.required = true;
-        } else {
-            paymentInput.required = false;
+    // Form Validation Guard
+    document.getElementById('bookingForm').addEventListener('submit', function(e) {
+        const checkedCount = document.querySelectorAll('.room-cb:checked').length;
+        if (checkedCount === 0) {
+            e.preventDefault();
+            alert('Please select at least one Room or Cottage before submitting.');
+            return false;
         }
-    }
-    statusSelect.addEventListener('change', checkStatusFields);
-    checkStatusFields();
-    updateRoomAvailability();
 
+        const btn = document.getElementById('btnSubmit');
+        btn.style.pointerEvents = 'none';
+        btn.style.opacity = '0.75';
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Creating Reservation...';
+    });
+
+    // Initial Trigger on load
+    updateAvailabilityAndCalculate();
 </script>
+
 </body>
 </html>

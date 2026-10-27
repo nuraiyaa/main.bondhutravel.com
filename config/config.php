@@ -6,7 +6,8 @@
 $db_host = "localhost";
 $db_user = "root";
 $db_pass = "";
-$db_name = "chjvuary_bondhu_travel";
+$db_name = "chjvuary_bondhutravel_db";
+
 
 
 // ===============================
