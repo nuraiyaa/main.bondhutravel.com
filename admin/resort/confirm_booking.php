@@ -71,17 +71,14 @@ $replacements = [
 ];
 
 /* 1. SEND DYNAMIC SMS VIA GATEWAY HELPER */
-$sms_template = get_system_setting($conn, 'sms_template_confirmed');
-if (empty($sms_template)) {
-    $discount_msg = ($discount > 0) ? "\nDiscount: {$discount} Tk" : "";
-    $sms_message = "Dear {$name},\n\nYour resort booking #{$id} is confirmed.\nTotal: {$total} Tk\nAdvance: {$advance} Tk{$discount_msg}\nDue: {$due} Tk\n\nBondhu Travel";
-} else {
-    $sms_message = strtr($sms_template, $replacements);
-}
-
-if (!empty($row['phone'])) {
-    send_resort_sms($conn, $row['phone'], $sms_message);
-}
+$row['advance'] = $advance;
+$row['due'] = $due;
+$row['total'] = $total;
+send_booking_lifecycle_sms($conn, 'sms_template_confirmed', $row, [
+    'advance' => $advance,
+    'due'     => $due,
+    'total'   => $total
+]);
 
 /* 2. SEND CONFIRMATION EMAIL VIA SMTP (IF AVAILABLE & EMAIL GIVEN) */
 if (!empty($row['email'])) {

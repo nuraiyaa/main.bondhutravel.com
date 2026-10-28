@@ -139,15 +139,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if (isset($_POST['save_templates'])) {
-        $sms_template = trim($_POST['sms_template_confirmed'] ?? '');
-        $smtp_subject = trim($_POST['smtp_subject_confirmed'] ?? '');
-        $smtp_template= trim($_POST['smtp_template_confirmed'] ?? '');
+        $sms_template         = trim($_POST['sms_template_confirmed'] ?? '');
+        $sms_template_partial = trim($_POST['sms_template_partial_payment'] ?? '');
+        $sms_template_full    = trim($_POST['sms_template_full_payment'] ?? '');
+        $sms_template_refund  = trim($_POST['sms_template_refund'] ?? '');
+        $smtp_subject         = trim($_POST['smtp_subject_confirmed'] ?? '');
+        $smtp_template        = trim($_POST['smtp_template_confirmed'] ?? '');
 
         set_system_setting($conn, 'sms_template_confirmed', $sms_template);
+        set_system_setting($conn, 'sms_template_partial_payment', $sms_template_partial);
+        set_system_setting($conn, 'sms_template_full_payment', $sms_template_full);
+        set_system_setting($conn, 'sms_template_refund', $sms_template_refund);
         set_system_setting($conn, 'smtp_subject_confirmed', $smtp_subject);
         set_system_setting($conn, 'smtp_template_confirmed', $smtp_template);
 
-        $_SESSION['success_msg'] = "Notification templates saved successfully!";
+        $_SESSION['success_msg'] = "All notification templates saved successfully!";
         header("Location: communication.php?tab=templates");
         exit();
     }
@@ -162,6 +168,9 @@ $sms_api_key   = get_system_setting($conn, 'sms_api_key', '4z7S4EpRSCfhzRCZaVht'
 $sms_sender_id = get_system_setting($conn, 'sms_sender_id', 'Bondhu');
 $sms_api_url   = get_system_setting($conn, 'sms_api_url', 'http://bulksmsbd.net/api/smsapi');
 $sms_template  = get_system_setting($conn, 'sms_template_confirmed', '');
+$sms_template_partial = get_system_setting($conn, 'sms_template_partial_payment', '');
+$sms_template_full    = get_system_setting($conn, 'sms_template_full_payment', '');
+$sms_template_refund  = get_system_setting($conn, 'sms_template_refund', '');
 
 $smtp_enabled    = get_system_setting($conn, 'smtp_enabled', '0');
 $smtp_host       = get_system_setting($conn, 'smtp_host', 'mail.bondhutravel.com');
@@ -1032,14 +1041,16 @@ $smtp_template   = get_system_setting($conn, 'smtp_template_confirmed', '');
              ============================================== -->
         <div id="tabContent_templates" style="display: <?= $active_tab === 'templates' ? 'block' : 'none' ?>;">
             <form method="POST">
+                <!-- 1. Booking Confirmation SMS -->
                 <div class="comm-card">
                     <div class="comm-card-title">
-                        <span><i class="fa-solid fa-comment-dots" style="color:var(--primary);"></i> Automated SMS Confirmation Template</span>
+                        <span><i class="fa-solid fa-comment-dots" style="color:var(--primary);"></i> 1. Booking Confirmed SMS Template</span>
                     </div>
+                    <p style="font-size:13px;color:var(--slate-500);margin-top:0;">Sent automatically when a reservation is confirmed by admin or created directly from the dashboard.</p>
 
                     <div class="form-group">
-                        <label>SMS Body <small>(Characters count according to standard GSM 160 chars / 70 Unicode chars)</small></label>
-                        <textarea name="sms_template_confirmed" id="sms_template_confirmed" class="comm-textarea" rows="5"><?= htmlspecialchars($sms_template) ?></textarea>
+                        <label>SMS Message Body</label>
+                        <textarea name="sms_template_confirmed" id="sms_template_confirmed" class="comm-textarea" rows="6"><?= htmlspecialchars($sms_template) ?></textarea>
                         
                         <div style="font-size:12px;color:var(--slate-500);margin-top:8px;">Available Variables (Click to insert):</div>
                         <div class="var-tags-cluster">
@@ -1055,9 +1066,76 @@ $smtp_template   = get_system_setting($conn, 'smtp_template_confirmed', '');
                     </div>
                 </div>
 
+                <!-- 2. Partial / Due Payment SMS -->
                 <div class="comm-card">
                     <div class="comm-card-title">
-                        <span><i class="fa-solid fa-envelope" style="color:var(--success);"></i> Automated Email Confirmation Template</span>
+                        <span><i class="fa-solid fa-file-invoice-dollar" style="color:#d97706;"></i> 2. Due / Partial Payment Received SMS Template</span>
+                    </div>
+                    <p style="font-size:13px;color:var(--slate-500);margin-top:0;">Sent when an installment or partial due payment is collected from the guest.</p>
+
+                    <div class="form-group">
+                        <label>SMS Message Body</label>
+                        <textarea name="sms_template_partial_payment" id="sms_template_partial_payment" class="comm-textarea" rows="5"><?= htmlspecialchars($sms_template_partial) ?></textarea>
+                        
+                        <div style="font-size:12px;color:var(--slate-500);margin-top:8px;">Available Variables (Click to insert):</div>
+                        <div class="var-tags-cluster">
+                            <span class="var-pill" onclick="insertVariable('sms_template_partial_payment', '{customer_name}')">{customer_name}</span>
+                            <span class="var-pill" onclick="insertVariable('sms_template_partial_payment', '{booking_id}')">{booking_id}</span>
+                            <span class="var-pill" onclick="insertVariable('sms_template_partial_payment', '{resort_name}')">{resort_name}</span>
+                            <span class="var-pill" onclick="insertVariable('sms_template_partial_payment', '{paid_amount}')">{paid_amount}</span>
+                            <span class="var-pill" onclick="insertVariable('sms_template_partial_payment', '{advance}')">{advance}</span>
+                            <span class="var-pill" onclick="insertVariable('sms_template_partial_payment', '{due}')">{due}</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 3. Full Payment SMS -->
+                <div class="comm-card">
+                    <div class="comm-card-title">
+                        <span><i class="fa-solid fa-circle-check" style="color:var(--success);"></i> 3. Full Payment Completed SMS Template</span>
+                    </div>
+                    <p style="font-size:13px;color:var(--slate-500);margin-top:0;">Sent when the total reservation bill has been cleared in full (Remaining Due = ৳0).</p>
+
+                    <div class="form-group">
+                        <label>SMS Message Body</label>
+                        <textarea name="sms_template_full_payment" id="sms_template_full_payment" class="comm-textarea" rows="5"><?= htmlspecialchars($sms_template_full) ?></textarea>
+                        
+                        <div style="font-size:12px;color:var(--slate-500);margin-top:8px;">Available Variables (Click to insert):</div>
+                        <div class="var-tags-cluster">
+                            <span class="var-pill" onclick="insertVariable('sms_template_full_payment', '{customer_name}')">{customer_name}</span>
+                            <span class="var-pill" onclick="insertVariable('sms_template_full_payment', '{booking_id}')">{booking_id}</span>
+                            <span class="var-pill" onclick="insertVariable('sms_template_full_payment', '{resort_name}')">{resort_name}</span>
+                            <span class="var-pill" onclick="insertVariable('sms_template_full_payment', '{paid_amount}')">{paid_amount}</span>
+                            <span class="var-pill" onclick="insertVariable('sms_template_full_payment', '{total}')">{total}</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 4. Refund Processed SMS -->
+                <div class="comm-card">
+                    <div class="comm-card-title">
+                        <span><i class="fa-solid fa-rotate-left" style="color:#8b5cf6;"></i> 4. Refund Processed SMS Template</span>
+                    </div>
+                    <p style="font-size:13px;color:var(--slate-500);margin-top:0;">Sent automatically to the guest when an admin issues and confirms a refund.</p>
+
+                    <div class="form-group">
+                        <label>SMS Message Body</label>
+                        <textarea name="sms_template_refund" id="sms_template_refund" class="comm-textarea" rows="5"><?= htmlspecialchars($sms_template_refund) ?></textarea>
+                        
+                        <div style="font-size:12px;color:var(--slate-500);margin-top:8px;">Available Variables (Click to insert):</div>
+                        <div class="var-tags-cluster">
+                            <span class="var-pill" onclick="insertVariable('sms_template_refund', '{customer_name}')">{customer_name}</span>
+                            <span class="var-pill" onclick="insertVariable('sms_template_refund', '{booking_id}')">{booking_id}</span>
+                            <span class="var-pill" onclick="insertVariable('sms_template_refund', '{resort_name}')">{resort_name}</span>
+                            <span class="var-pill" onclick="insertVariable('sms_template_refund', '{refund_amount}')">{refund_amount}</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 5. Automated Email Confirmation -->
+                <div class="comm-card">
+                    <div class="comm-card-title">
+                        <span><i class="fa-solid fa-envelope" style="color:var(--success);"></i> 5. Automated Email Confirmation Template</span>
                     </div>
 
                     <div class="form-group">
@@ -1082,8 +1160,8 @@ $smtp_template   = get_system_setting($conn, 'smtp_template_confirmed', '');
                         </div>
                     </div>
 
-                    <button type="submit" name="save_templates" class="btn-submit-main">
-                        <i class="fa-solid fa-floppy-disk"></i> Save Notification Templates
+                    <button type="submit" name="save_templates" class="btn-submit-main" style="width:100%;justify-content:center;">
+                        <i class="fa-solid fa-floppy-disk"></i> Save All Notification Templates
                     </button>
                 </div>
             </form>

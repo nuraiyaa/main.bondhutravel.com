@@ -939,6 +939,18 @@ if (!empty($bookingIds)) {
             transform: translateY(-1px);
         }
 
+        .tbl-btn-payment {
+            background: #ecfdf5;
+            color: #059669;
+            border-color: #a7f3d0;
+        }
+
+        .tbl-btn-payment:hover {
+            background: #059669;
+            color: #ffffff;
+            transform: translateY(-1px);
+        }
+
         .tbl-btn-refund {
             background: #f5f3ff;
             color: #7c3aed;
@@ -1525,7 +1537,12 @@ if (!empty($bookingIds)) {
                 </div>
             <?php elseif ($_GET['msg'] === 'refunded'): ?>
                 <div class="toast-banner success">
-                    <div><i class="fa-solid fa-rotate-left"></i> Refund details recorded and status updated successfully.</div>
+                    <div><i class="fa-solid fa-rotate-left"></i> Refund details recorded and refund SMS dispatched to guest.</div>
+                    <a href="bookings.php" style="color: inherit; text-decoration: none;"><i class="fa-solid fa-xmark"></i></a>
+                </div>
+            <?php elseif ($_GET['msg'] === 'payment_recorded'): ?>
+                <div class="toast-banner success">
+                    <div><i class="fa-solid fa-circle-check"></i> Payment recorded successfully and receipt SMS dispatched to customer.</div>
                     <a href="bookings.php" style="color: inherit; text-decoration: none;"><i class="fa-solid fa-xmark"></i></a>
                 </div>
             <?php elseif ($_GET['msg'] === 'created'): ?>
@@ -1838,6 +1855,20 @@ if (!empty($bookingIds)) {
                                                 <i class="fa-solid fa-xmark"></i>
                                             </a>
                                         <?php elseif ($row['status'] === 'confirmed'): ?>
+                                            <?php if ((float)($row['due'] ?? 0) > 0): ?>
+                                                <button type="button" 
+                                                        class="tbl-btn tbl-btn-payment openPaymentModal"
+                                                        data-id="<?php echo $row['id']; ?>"
+                                                        data-booking-id="<?php echo htmlspecialchars($row['booking_id'] ?: $row['id']); ?>"
+                                                        data-name="<?php echo htmlspecialchars($row['name']); ?>"
+                                                        data-phone="<?php echo htmlspecialchars($row['phone']); ?>"
+                                                        data-total="<?php echo $row['total']; ?>"
+                                                        data-advance="<?php echo $row['advance']; ?>"
+                                                        data-due="<?php echo $row['due']; ?>"
+                                                        title="Collect / Record Due Payment">
+                                                    <i class="fa-solid fa-money-bill-wave"></i> Due Pay
+                                                </button>
+                                            <?php endif; ?>
                                             <button type="button" 
                                                     class="tbl-btn tbl-btn-refund openRefundModal"
                                                     data-id="<?php echo $row['id']; ?>"
@@ -2075,6 +2106,81 @@ if (!empty($bookingIds)) {
 </div>
 
 <!-- ==========================================
+     COLLECT DUE PAYMENT MODAL
+     ========================================== -->
+<div class="modal-overlay" id="paymentModal">
+    <div class="modal-card">
+        <div class="modal-header">
+            <h3 class="modal-title">
+                <i class="fa-solid fa-money-bill-wave" style="color: var(--success);"></i>
+                Record Due Payment
+            </h3>
+            <button type="button" class="modal-close-icon" id="closePaymentModalBtn">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
+        <form method="POST" action="pay_due.php">
+            <input type="hidden" name="booking_id" id="paymentBookingId">
+
+            <div class="modal-body">
+                <div style="background: var(--slate-50); border: 1px solid var(--slate-200); border-radius: var(--radius-md); padding: 12px 16px; margin-bottom: 18px;">
+                    <div style="font-size: 11px; text-transform: uppercase; font-weight: 800; color: var(--slate-500); margin-bottom: 2px;">Guest Particulars</div>
+                    <div id="paymentGuestSummary" style="font-size: 14px; font-weight: 700; color: var(--dark);">Customer Name</div>
+                </div>
+
+                <div class="form-row-grid">
+                    <div class="field-group">
+                        <label>Total Bill (BDT)</label>
+                        <input type="text" id="paymentTotalAmount" readonly class="field-input">
+                    </div>
+                    <div class="field-group">
+                        <label>Advance Paid So Far (BDT)</label>
+                        <input type="text" id="paymentAdvanceSoFar" readonly class="field-input">
+                    </div>
+                </div>
+
+                <div class="form-row-grid">
+                    <div class="field-group">
+                        <label>Outstanding Due (BDT)</label>
+                        <input type="text" id="paymentOutstandingDue" readonly class="field-input" style="font-weight: 800; color: #dc2626;">
+                    </div>
+                    <div class="field-group">
+                        <label>Payment Received Now (BDT) *</label>
+                        <input type="number" name="payment_amount" id="paymentAmountInput" step="any" min="1" required class="field-input" style="font-weight: 800; color: #059669;">
+                    </div>
+                </div>
+
+                <div class="field-group">
+                    <label>Payment Channel</label>
+                    <select name="payment_method" id="paymentMethodSelect" class="field-select">
+                        <option value="bKash">bKash (Personal / Merchant)</option>
+                        <option value="Nagad">Nagad</option>
+                        <option value="Rocket">Rocket</option>
+                        <option value="Bank Transfer">Bank Transfer</option>
+                        <option value="Cash">Cash At Front Desk</option>
+                        <option value="Card">Credit / Debit Card</option>
+                        <option value="Other">Other Gateway</option>
+                    </select>
+                </div>
+
+                <div class="field-group" style="margin-bottom: 0;">
+                    <label>Transaction ID / Audit Note</label>
+                    <input type="text" name="payment_note" id="paymentNoteInput" placeholder="e.g. TrxID 9K28FD, front desk cash receipt..." class="field-input">
+                </div>
+            </div>
+
+            <div class="modal-footer">
+                <button type="button" class="btn-modal-cancel" id="cancelPaymentModalBtn">Cancel</button>
+                <button type="submit" class="btn-modal-submit" style="background:#059669;">
+                    <i class="fa-solid fa-check"></i>
+                    Save Payment &amp; Send SMS
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- ==========================================
      LUXURY PRINTABLE INVOICE MODAL
      ========================================== -->
 <div class="modal-overlay" id="invoiceModal">
@@ -2300,6 +2406,44 @@ document.getElementById('closeRefundModalBtn').onclick = () => refundModal.style
 document.getElementById('cancelRefundModalBtn').onclick = () => refundModal.style.display = 'none';
 
 /* =========================================================
+   PAYMENT / DUE COLLECTION MODAL CONTROLLER
+   ========================================================= */
+const paymentModal = document.getElementById('paymentModal');
+const paymentBookingId = document.getElementById('paymentBookingId');
+const paymentGuestSummary = document.getElementById('paymentGuestSummary');
+const paymentTotalAmount = document.getElementById('paymentTotalAmount');
+const paymentAdvanceSoFar = document.getElementById('paymentAdvanceSoFar');
+const paymentOutstandingDue = document.getElementById('paymentOutstandingDue');
+const paymentAmountInput = document.getElementById('paymentAmountInput');
+const paymentNoteInput = document.getElementById('paymentNoteInput');
+
+document.querySelectorAll('.openPaymentModal').forEach(btn => {
+    btn.onclick = () => {
+        paymentModal.style.display = 'flex';
+        const id = btn.dataset.id;
+        const bookingId = btn.dataset.bookingId || id;
+        const name = btn.dataset.name || 'Customer';
+        const phone = btn.dataset.phone || '';
+        const total = parseFloat(btn.dataset.total) || 0;
+        const advance = parseFloat(btn.dataset.advance) || 0;
+        const due = parseFloat(btn.dataset.due) || 0;
+
+        paymentBookingId.value = id;
+        paymentGuestSummary.innerText = name + ' (' + phone + ') — Booking #' + bookingId;
+        paymentTotalAmount.value = total.toFixed(2);
+        paymentAdvanceSoFar.value = advance.toFixed(2);
+        paymentOutstandingDue.value = due.toFixed(2);
+        paymentAmountInput.value = due > 0 ? due.toFixed(2) : '';
+        paymentAmountInput.max = due > 0 ? due : '';
+        paymentNoteInput.value = '';
+        paymentAmountInput.focus();
+    };
+});
+
+document.getElementById('closePaymentModalBtn').onclick = () => paymentModal.style.display = 'none';
+document.getElementById('cancelPaymentModalBtn').onclick = () => paymentModal.style.display = 'none';
+
+/* =========================================================
    LUXURY INVOICE MODAL CONTROLLER
    ========================================================= */
 function openInvoice(
@@ -2385,6 +2529,7 @@ function downloadInvoice() {
 window.onclick = function(e) {
     if (e.target === confirmModal) confirmModal.style.display = 'none';
     if (e.target === refundModal) refundModal.style.display = 'none';
+    if (e.target === paymentModal) paymentModal.style.display = 'none';
     if (e.target === document.getElementById('invoiceModal')) closeInvoice();
 };
 
@@ -2393,6 +2538,7 @@ window.addEventListener('keydown', function(e) {
     if (e.key === 'Escape') {
         if (confirmModal) confirmModal.style.display = 'none';
         if (refundModal) refundModal.style.display = 'none';
+        if (paymentModal) paymentModal.style.display = 'none';
         closeInvoice();
     }
 });

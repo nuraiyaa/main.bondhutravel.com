@@ -26,7 +26,10 @@ function init_system_settings_table($conn) {
         'sms_api_key'                  => '4z7S4EpRSCfhzRCZaVht',
         'sms_sender_id'                => 'Bondhu',
         'sms_api_url'                  => 'http://bulksmsbd.net/api/smsapi',
-        'sms_template_confirmed'       => "Dear {customer_name},\n\nYour resort booking #{booking_id} is confirmed!\nResort: {resort_name}\nDates: {checkin} to {checkout}\nTotal: Tk {total}\nAdvance: Tk {advance}\nDue: Tk {due}\n\nBondhu Travel Hotline: 01608-011776",
+        'sms_template_confirmed'       => "Dear {customer_name},\n\nYour booking from Beach Bindu Eco Resort #{booking_id} is confirmed!\nResort: {resort_name}\nDates: {checkin} to {checkout}\nTotal: Tk {total}\nAdvance: Tk {advance}\nDue: Tk {due}\n\nBondhu Travel Hotline: 01608-011776",
+        'sms_template_partial_payment' => "Dear {customer_name},\n\nPartial payment received for booking #{booking_id} from {resort_name}.\nPayment: Tk {paid_amount}\nTotal Paid: Tk {advance}\nRemaining Due: Tk {due}\n\nBondhu Travel Hotline: 01608-011776",
+        'sms_template_full_payment'    => "Dear {customer_name},\n\nFull payment received for booking #{booking_id} from {resort_name}.\nTotal Paid: Tk {total}\nRemaining Due: Tk 0\n\nBondhu Travel Hotline: 01608-011776",
+        'sms_template_refund'          => "Dear {customer_name},\n\nRefund processed for booking #{booking_id} from {resort_name}.\nRefund Amount: Tk {refund_amount}\nStatus: Refunded\n\nBondhu Travel Hotline: 01608-011776",
         'smtp_enabled'                 => '0',
         'smtp_host'                    => 'mail.bondhutravel.com',
         'smtp_port'                    => '465',
@@ -40,11 +43,21 @@ function init_system_settings_table($conn) {
         'smtp_template_confirmed'      => "<div style='font-family:sans-serif;max-width:600px;margin:auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;'>\n<h2 style='color:#0f172a;'>Reservation Confirmed!</h2>\n<p>Dear <strong>{customer_name}</strong>,</p>\n<p>Thank you for choosing Bondhu Travel. Your reservation at <strong>{resort_name}</strong> has been successfully confirmed.</p>\n<table style='width:100%;border-collapse:collapse;margin:20px 0;'>\n<tr><td style='padding:8px 0;color:#64748b;'>Booking ID:</td><td style='font-weight:700;'>#{booking_id}</td></tr>\n<tr><td style='padding:8px 0;color:#64748b;'>Check-in:</td><td style='font-weight:700;'>{checkin}</td></tr>\n<tr><td style='padding:8px 0;color:#64748b;'>Check-out:</td><td style='font-weight:700;'>{checkout}</td></tr>\n<tr><td style='padding:8px 0;color:#64748b;'>Total Bill:</td><td style='font-weight:700;'>Tk {total}</td></tr>\n<tr><td style='padding:8px 0;color:#64748b;'>Advance Paid:</td><td style='font-weight:700;color:#16a34a;'>Tk {advance}</td></tr>\n<tr><td style='padding:8px 0;color:#64748b;'>Due Balance:</td><td style='font-weight:700;color:#dc2626;'>Tk {due}</td></tr>\n</table>\n<p style='color:#64748b;font-size:13px;'>If you have any questions or require modifications, please contact our support at 01608-011776.</p>\n<p style='margin-top:24px;font-size:12px;color:#94a3b8;'>Bondhu Travel &bull; Saint Martin Island Resorts</p>\n</div>"
     ];
 
-    $check = $conn->query("SELECT setting_key FROM system_settings");
+    $check = $conn->query("SELECT setting_key, setting_value FROM system_settings");
     $existing = [];
     if ($check) {
         while ($row = $check->fetch_assoc()) {
-            $existing[$row['setting_key']] = true;
+            $existing[$row['setting_key']] = $row['setting_value'];
+        }
+    }
+
+    // Auto-migrate old default confirmed template if untouched
+    if (isset($existing['sms_template_confirmed']) && stripos($existing['sms_template_confirmed'], 'Your resort booking #{booking_id} is confirmed') !== false) {
+        $stmt = $conn->prepare("UPDATE system_settings SET setting_value = ? WHERE setting_key = 'sms_template_confirmed'");
+        if ($stmt) {
+            $stmt->bind_param("s", $defaults['sms_template_confirmed']);
+            $stmt->execute();
+            $stmt->close();
         }
     }
 
@@ -429,4 +442,89 @@ function send_resort_email($conn, $to_email, $subject, $html_body, &$debug_log =
         $debug_log = $logs;
     }
     return $result;
+}
+
+/**
+ * Resolves resort name from a booking record
+ */
+function get_resort_name_for_booking($conn, $booking_row) {
+    if (!empty($booking_row['resort_id'])) {
+        $r_id = (int)$booking_row['resort_id'];
+        $res = $conn->query("SELECT name FROM resorts WHERE id = $r_id LIMIT 1");
+        if ($res && ($r = $res->fetch_assoc()) && !empty($r['name'])) {
+            return $r['name'];
+        }
+    }
+
+    if (!empty($booking_row['id'])) {
+        $b_id = (int)$booking_row['id'];
+        $res = $conn->query("
+            SELECT rst.name 
+            FROM resort_booking_rooms rbr 
+            JOIN rooms rm ON rbr.room_id = rm.id 
+            JOIN resorts rst ON rm.resort_id = rst.id 
+            WHERE rbr.booking_id = $b_id 
+            LIMIT 1
+        ");
+        if ($res && ($r = $res->fetch_assoc()) && !empty($r['name'])) {
+            return $r['name'];
+        }
+    }
+
+    return 'Beach Bindu Eco Resort';
+}
+
+/**
+ * Format and dispatch an SMS for booking lifecycle events (confirmation, partial/full payment, refund)
+ */
+function send_booking_lifecycle_sms($conn, $template_key, $booking_row, $extra = []) {
+    init_system_settings_table($conn);
+
+    if (empty($booking_row['phone'])) {
+        return ['success' => false, 'message' => 'Guest phone number is missing.'];
+    }
+
+    $template = get_system_setting($conn, $template_key);
+    if (empty($template)) {
+        $fallbacks = [
+            'sms_template_confirmed'       => "Dear {customer_name},\n\nYour booking from Beach Bindu Eco Resort #{booking_id} is confirmed!\nResort: {resort_name}\nDates: {checkin} to {checkout}\nTotal: Tk {total}\nAdvance: Tk {advance}\nDue: Tk {due}\n\nBondhu Travel Hotline: 01608-011776",
+            'sms_template_partial_payment' => "Dear {customer_name},\n\nPartial payment received for booking #{booking_id} from {resort_name}.\nPayment: Tk {paid_amount}\nTotal Paid: Tk {advance}\nRemaining Due: Tk {due}\n\nBondhu Travel Hotline: 01608-011776",
+            'sms_template_full_payment'    => "Dear {customer_name},\n\nFull payment received for booking #{booking_id} from {resort_name}.\nTotal Paid: Tk {total}\nRemaining Due: Tk 0\n\nBondhu Travel Hotline: 01608-011776",
+            'sms_template_refund'          => "Dear {customer_name},\n\nRefund processed for booking #{booking_id} from {resort_name}.\nRefund Amount: Tk {refund_amount}\nStatus: Refunded\n\nBondhu Travel Hotline: 01608-011776"
+        ];
+        $template = $fallbacks[$template_key] ?? '';
+    }
+
+    if (empty($template)) {
+        return ['success' => false, 'message' => "Template {$template_key} not configured."];
+    }
+
+    $name = !empty($booking_row['name']) ? $booking_row['name'] : 'Guest';
+    $booking_id_label = !empty($booking_row['booking_id']) ? $booking_row['booking_id'] : ($booking_row['id'] ?? '');
+    $resort_name = get_resort_name_for_booking($conn, $booking_row);
+
+    $checkin_fmt = !empty($booking_row['checkin']) ? date('d M, Y', strtotime($booking_row['checkin'])) : '';
+    $checkout_fmt = !empty($booking_row['checkout']) ? date('d M, Y', strtotime($booking_row['checkout'])) : '';
+
+    $total = isset($extra['total']) ? $extra['total'] : ($booking_row['total'] ?? 0);
+    $advance = isset($extra['advance']) ? $extra['advance'] : ($booking_row['advance'] ?? 0);
+    $due = isset($extra['due']) ? $extra['due'] : ($booking_row['due'] ?? 0);
+    $paid_amount = isset($extra['paid_amount']) ? $extra['paid_amount'] : ($booking_row['paid_amount'] ?? 0);
+    $refund_amount = isset($extra['refund_amount']) ? $extra['refund_amount'] : ($booking_row['refund_amount'] ?? 0);
+
+    $replacements = [
+        '{customer_name}' => $name,
+        '{booking_id}'    => $booking_id_label,
+        '{resort_name}'   => $resort_name,
+        '{checkin}'       => $checkin_fmt,
+        '{checkout}'      => $checkout_fmt,
+        '{total}'         => is_numeric($total) ? number_format((float)$total) : $total,
+        '{advance}'       => is_numeric($advance) ? number_format((float)$advance) : $advance,
+        '{due}'           => is_numeric($due) ? number_format((float)$due) : $due,
+        '{paid_amount}'   => is_numeric($paid_amount) ? number_format((float)$paid_amount) : $paid_amount,
+        '{refund_amount}' => is_numeric($refund_amount) ? number_format((float)$refund_amount) : $refund_amount,
+    ];
+
+    $sms_body = strtr($template, $replacements);
+    return send_resort_sms($conn, $booking_row['phone'], $sms_body);
 }

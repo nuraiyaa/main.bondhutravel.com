@@ -1,5 +1,6 @@
 <?php
 include "config.php";
+require_once __DIR__ . '/gateway_helper.php';
 
 if(!isset($_SESSION['admin_id'])){
     header("Location: login.php");
@@ -7,8 +8,8 @@ if(!isset($_SESSION['admin_id'])){
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $id = $_POST['booking_id'];
-    $refund_amount = $_POST['refund_amount'];
+    $id = (int)$_POST['booking_id'];
+    $refund_amount = (float)$_POST['refund_amount'];
     $refund_note = $conn->real_escape_string($_POST['refund_note'] ?? '');
 
     /* GET BOOKING */
@@ -34,10 +35,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     WHERE id='$id'
     ");
 
-    // Optional: Send refund notification SMS here if required in the future
+    /* SEND REFUND SMS */
+    $row['refund_amount'] = $refund_amount;
+    send_booking_lifecycle_sms($conn, 'sms_template_refund', $row, [
+        'refund_amount' => $refund_amount
+    ]);
 }
 
 /* REDIRECT */
-header("Location: bookings.php");
+header("Location: bookings.php?msg=refunded");
 exit;
 ?>

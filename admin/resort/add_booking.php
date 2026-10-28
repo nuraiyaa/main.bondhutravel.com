@@ -1,6 +1,7 @@
 <?php
 ob_start();
 include 'config.php';
+require_once __DIR__ . '/gateway_helper.php';
 
 if (!isset($_SESSION['admin_id'])) {
     header("Location: login.php");
@@ -177,36 +178,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['create_booking']) ||
                 // Send SMS if confirmed and requested
                 if ($status === 'confirmed' && $send_sms) {
                     try {
-                        $phone_processed = preg_replace('/[^0-9]/', '', $phone);
-                        if (substr($phone_processed, 0, 2) != '88') {
-                            $phone_processed = '88' . $phone_processed;
-                        }
-
-                        $total_disc = $resort_discount + $coupon_discount + $discount;
-                        $discount_msg = ($total_disc > 0) ? "\nDiscount: " . number_format($total_disc) . " Tk" : "";
-
-                        $sms_msg = "Dear {$name},\n\nYour resort reservation ({$booking_id_val}) is confirmed by Bondhu Travel.\n\nCheck-in: {$checkin}\nCheck-out: {$checkout}\nTotal: " . number_format($total) . " Tk\nAdvance: " . number_format($advance) . " Tk{$discount_msg}\nDue: " . number_format($due) . " Tk\n\nThank you for choosing Bondhu Travel!";
-
-                        $api_key = "4z7S4EpRSCfhzRCZaVht";
-                        $senderid = "Bondhu";
-                        $url = "http://bulksmsbd.net/api/smsapi";
-
-                        $postData = [
-                            'api_key' => $api_key,
-                            'type' => 'text',
-                            'number' => $phone_processed,
-                            'senderid' => $senderid,
-                            'message' => $sms_msg
+                        $booking_data = [
+                            'id'         => $new_booking_pk,
+                            'booking_id' => $booking_id_val,
+                            'name'       => $name,
+                            'phone'      => $phone,
+                            'checkin'    => $checkin,
+                            'checkout'   => $checkout,
+                            'total'      => $total,
+                            'advance'    => $advance,
+                            'due'        => $due
                         ];
-
-                        $ch = curl_init();
-                        curl_setopt($ch, CURLOPT_URL, $url);
-                        curl_setopt($ch, CURLOPT_POST, true);
-                        curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($postData));
-                        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-                        curl_setopt($ch, CURLOPT_TIMEOUT, 5);
-                        @curl_exec($ch);
-                        curl_close($ch);
+                        send_booking_lifecycle_sms($conn, 'sms_template_confirmed', $booking_data);
                     } catch (Throwable $smsEx) {
                         // Non-blocking
                     }
