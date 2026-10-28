@@ -63,19 +63,54 @@ $confirmedBookings = (int)($conn->query("
     " . ($where ? $where . " AND" : "WHERE") . " status = 'confirmed'
 ")->fetch_assoc()['total'] ?? 0);
 
-$rejectedBookings = (int)($conn->query("
+$cancelledBookings = (int)($conn->query("
     SELECT COUNT(*) as total FROM resort_booking 
-    " . ($where ? $where . " AND" : "WHERE") . " (status = 'cancelled' OR status = 'refunded')
+    " . ($where ? $where . " AND" : "WHERE") . " status = 'cancelled'
 ")->fetch_assoc()['total'] ?? 0);
+
+$refundedBookings = (int)($conn->query("
+    SELECT COUNT(*) as total FROM resort_booking 
+    " . ($where ? $where . " AND" : "WHERE") . " status = 'refunded'
+")->fetch_assoc()['total'] ?? 0);
+
+$rejectedBookings = $cancelledBookings + $refundedBookings;
 
 $totalCustomers = (int)($conn->query("
     SELECT COUNT(DISTINCT phone) as total FROM resort_booking $where
 ")->fetch_assoc()['total'] ?? 0);
 
-$totalEarnings = (float)($conn->query("
-    SELECT SUM(total) as total FROM resort_booking 
-    " . ($where ? $where . " AND" : "WHERE") . " status = 'confirmed'
-")->fetch_assoc()['total'] ?? 0);
+// FINANCIAL AGGREGATIONS
+// - Total Revenue: Confirmed bookings total volume, adjusted for any refunded amounts. Cancelled bookings contribute 0.
+// - Collected Amount: All advance/payments received for confirmed bookings, plus any net retained advance on refunded bookings. Cancelled bookings contribute 0.
+// - Due Amount: Only confirmed active bookings have outstanding due. Cancelled and refunded bookings are automatically adjusted to 0 due.
+$financialQuery = $conn->query("
+    SELECT 
+        SUM(CASE 
+            WHEN status = 'confirmed' THEN total 
+            WHEN status = 'refunded' THEN GREATEST(0, advance - COALESCE(refund_amount, 0))
+            ELSE 0 
+        END) as total_revenue,
+        SUM(CASE 
+            WHEN status = 'confirmed' THEN advance 
+            WHEN status = 'refunded' THEN GREATEST(0, advance - COALESCE(refund_amount, 0))
+            ELSE 0 
+        END) as collected_amount,
+        SUM(CASE 
+            WHEN status = 'confirmed' THEN GREATEST(0, due) 
+            ELSE 0 
+        END) as due_amount,
+        SUM(CASE 
+            WHEN status = 'refunded' THEN COALESCE(refund_amount, 0)
+            ELSE 0
+        END) as refunded_amount
+    FROM resort_booking 
+    $where
+");
+$finData = $financialQuery ? $financialQuery->fetch_assoc() : null;
+$totalEarnings  = (float)($finData['total_revenue'] ?? 0);
+$totalCollected = (float)($finData['collected_amount'] ?? 0);
+$totalDue       = (float)($finData['due_amount'] ?? 0);
+$totalRefunded  = (float)($finData['refunded_amount'] ?? 0);
 
 // Total active rooms count
 $totalRoomsCount = (int)($conn->query("SELECT COUNT(*) as total FROM rooms WHERE status = 1")->fetch_assoc()['total'] ?? 12);
@@ -1084,7 +1119,7 @@ if ($hour >= 12 && $hour < 17) {
             <div class="dash-greeting">
                 <h1>
                     <span><?= $greeting ?>, Admin</span>
-                    <span style="font-size: 20px;">👋</span>
+                    <i class="fa-solid fa-hand" style="font-size: 20px; color: #f59e0b;"></i>
                 </h1>
                 <p>
                     <i class="fa fa-calendar-day"></i>
@@ -1120,7 +1155,7 @@ if ($hour >= 12 && $hour < 17) {
             </div>
         <?php endif; ?>
 
-        <!-- KPI METRICS (5 CARDS) -->
+        <!-- KPI METRICS (7 CARDS) -->
         <div class="kpi-cards-grid">
             
             <!-- REVENUE -->
@@ -1135,8 +1170,42 @@ if ($hour >= 12 && $hour < 17) {
                     </div>
                 </div>
                 <div class="kpi-subtext">
-                    <i class="fa fa-circle-check" style="color: #10b981;"></i>
-                    <span>From <strong><?= $confirmedBookings ?></strong> confirmed bookings</span>
+                    <i class="fa-solid fa-circle-check" style="color: #10b981;"></i>
+                    <span>Net confirmed revenue</span>
+                </div>
+            </div>
+
+            <!-- COLLECTED AMOUNT -->
+            <div class="kpi-card">
+                <div class="kpi-top-row">
+                    <div>
+                        <div class="kpi-label">Collected Amount</div>
+                        <h2 class="kpi-value" style="color: #059669;">৳<?= number_format($totalCollected) ?></h2>
+                    </div>
+                    <div class="kpi-icon-box" style="background: #ecfdf5; color: #059669;">
+                        <i class="fa-solid fa-wallet"></i>
+                    </div>
+                </div>
+                <div class="kpi-subtext">
+                    <i class="fa-solid fa-circle-arrow-down" style="color: #059669;"></i>
+                    <span>Advance &amp; received payments</span>
+                </div>
+            </div>
+
+            <!-- DUE AMOUNT -->
+            <div class="kpi-card">
+                <div class="kpi-top-row">
+                    <div>
+                        <div class="kpi-label">Due Amount</div>
+                        <h2 class="kpi-value" style="color: <?= $totalDue > 0 ? '#dc2626' : 'inherit' ?>;">৳<?= number_format($totalDue) ?></h2>
+                    </div>
+                    <div class="kpi-icon-box" style="background: #fff1f2; color: #e11d48;">
+                        <i class="fa-solid fa-file-invoice-dollar"></i>
+                    </div>
+                </div>
+                <div class="kpi-subtext">
+                    <i class="fa-solid <?= $totalDue > 0 ? 'fa-circle-exclamation' : 'fa-circle-check' ?>" style="color: <?= $totalDue > 0 ? '#dc2626' : '#10b981' ?>;"></i>
+                    <span><?= $totalDue > 0 ? 'Outstanding balance to collect' : 'All balances cleared' ?></span>
                 </div>
             </div>
 
