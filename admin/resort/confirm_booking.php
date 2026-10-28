@@ -1,6 +1,7 @@
 <?php
 
 include "config.php";
+require_once __DIR__ . '/gateway_helper.php';
 
 if(!isset($_SESSION['admin_id'])){
     header("Location: login.php");
@@ -43,77 +44,64 @@ confirmed_by='$admin_email'
 WHERE id='$id'
 ");
 
-/* CUSTOMER */
-$name = $row['name'];
+/* CUSTOMER DETAILS & REPLACEMENTS */
+$name = $row['name'] ?? 'Guest';
+$total = $row['total'] ?? 0;
+$checkin = !empty($row['checkin']) ? date('d M, Y', strtotime($row['checkin'])) : '';
+$checkout = !empty($row['checkout']) ? date('d M, Y', strtotime($row['checkout'])) : '';
+$resort_name = 'Bondhu Travel Resort';
 
-$phone = preg_replace(
-'/[^0-9]/',
-'',
-$row['phone']
-);
-
-$total = $row['total'];
-
-if(substr($phone,0,2) != '88'){
-    $phone = '88'.$phone;
+// Find resort name if linked
+if (!empty($row['resort_id'])) {
+    $resort_q = $conn->query("SELECT name FROM resorts WHERE id = " . (int)$row['resort_id'] . " LIMIT 1");
+    if ($resort_q && ($r_row = $resort_q->fetch_assoc())) {
+        $resort_name = $r_row['name'];
+    }
 }
 
-$discount_msg = "";
-if ($discount > 0) {
-    $discount_msg = "\nDiscount: $discount Tk";
-}
-
-/* SMS */
-$message = "Dear $name,
-
-Your resort booking is confirmed.
-
-Total: $total Tk
-Advance: $advance Tk$discount_msg
-Due: $due Tk
-
-Bondhu Travel";
-
-/* API */
-$api_key = "4z7S4EpRSCfhzRCZaVht";
-
-/* YOUR APPROVED SENDER ID */
-$senderid = "Bondhu";
-
-/* SEND */
-$url = "http://bulksmsbd.net/api/smsapi";
-
-$postData = [
-
-    'api_key' => $api_key,
-    'type' => 'text',
-    'number' => $phone,
-    'senderid' => $senderid,
-    'message' => $message
-
+$replacements = [
+    '{customer_name}' => $name,
+    '{booking_id}'    => $id,
+    '{resort_name}'   => $resort_name,
+    '{checkin}'       => $checkin,
+    '{checkout}'      => $checkout,
+    '{total}'         => $total,
+    '{advance}'       => $advance,
+    '{due}'           => $due
 ];
 
-$ch = curl_init();
+/* 1. SEND DYNAMIC SMS VIA GATEWAY HELPER */
+$sms_template = get_system_setting($conn, 'sms_template_confirmed');
+if (empty($sms_template)) {
+    $discount_msg = ($discount > 0) ? "\nDiscount: {$discount} Tk" : "";
+    $sms_message = "Dear {$name},\n\nYour resort booking #{$id} is confirmed.\nTotal: {$total} Tk\nAdvance: {$advance} Tk{$discount_msg}\nDue: {$due} Tk\n\nBondhu Travel";
+} else {
+    $sms_message = strtr($sms_template, $replacements);
+}
 
-curl_setopt($ch, CURLOPT_URL, $url);
+if (!empty($row['phone'])) {
+    send_resort_sms($conn, $row['phone'], $sms_message);
+}
 
-curl_setopt($ch, CURLOPT_POST, true);
+/* 2. SEND CONFIRMATION EMAIL VIA SMTP (IF AVAILABLE & EMAIL GIVEN) */
+if (!empty($row['email'])) {
+    $smtp_enabled = get_system_setting($conn, 'smtp_enabled', '0');
+    if ($smtp_enabled === '1') {
+        $subject_tpl = get_system_setting($conn, 'smtp_subject_confirmed', 'Your Resort Reservation Confirmation #{booking_id} - Bondhu Travel');
+        $subject = strtr($subject_tpl, $replacements);
 
-curl_setopt(
-$ch,
-CURLOPT_POSTFIELDS,
-http_build_query($postData)
-);
-
-curl_setopt(
-$ch,
-CURLOPT_RETURNTRANSFER,
-true
-);
-
-$response = curl_exec($ch);
-
-curl_close($ch);
+        $email_tpl = get_system_setting($conn, 'smtp_template_confirmed');
+        if (!empty($email_tpl)) {
+            $html_replacements = [];
+            foreach ($replacements as $key => $val) {
+                $html_replacements[$key] = htmlspecialchars($val);
+            }
+            $email_body = strtr($email_tpl, $html_replacements);
+            $debug_log = [];
+            send_resort_email($conn, $row['email'], $subject, $email_body, $debug_log);
+        }
+    }
+}
 
 /* REDIRECT */
 header("Location: bookings.php");

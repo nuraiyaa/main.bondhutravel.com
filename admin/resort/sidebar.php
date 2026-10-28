@@ -64,6 +64,13 @@ $current_page = basename($_SERVER['PHP_SELF']);
             </a>
         </li>
 
+        <li class="<?php if($current_page == 'communication.php' || $current_page == 'smtp_settings.php') echo 'active'; ?>">
+            <a href="communication.php">
+                <i class="fa-solid fa-paper-plane"></i>
+                <span>SMS & Email Setup</span>
+            </a>
+        </li>
+
         <li class="<?php if($current_page == 'settings.php') echo 'active'; ?>">
             <a href="settings.php">
                 <i class="fa-solid fa-gear"></i>

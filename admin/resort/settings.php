@@ -462,6 +462,9 @@ $resorts = $conn->query("SELECT * FROM resorts ORDER BY id ASC");
                 <button class="tab-btn <?= $active_tab == 'reviews' ? 'active' : '' ?>" onclick="switchTab('reviews')">
                     <i class="fa fa-images"></i> Review Images
                 </button>
+                <a href="communication.php" class="tab-btn" style="text-decoration:none; display:inline-flex; align-items:center; gap:8px;">
+                    <i class="fa-solid fa-paper-plane"></i> SMS &amp; Email SMTP
+                </a>
             </div>
 
             <!-- ==============================================

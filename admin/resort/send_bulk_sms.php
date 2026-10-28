@@ -1,6 +1,7 @@
 <?php
 
 include "config.php";
+require_once __DIR__ . '/gateway_helper.php';
 
 if(!isset($_SESSION['admin_id'])){
     die("Unauthorized");
@@ -24,13 +25,10 @@ if(empty($message)){
     die("Message empty");
 }
 
-/* API */
-$api_key = "4z7S4EpRSCfhzRCZaVht";
-
-/* IMPORTANT */
-$senderid = "Bondhu";
-
-$url = "http://bulksmsbd.net/api/smsapi";
+/* API SETTINGS FROM SYSTEM CONFIGURATION */
+$api_key = get_system_setting($conn, 'sms_api_key', '4z7S4EpRSCfhzRCZaVht');
+$senderid = get_system_setting($conn, 'sms_sender_id', 'Bondhu');
+$url = get_system_setting($conn, 'sms_api_url', 'http://bulksmsbd.net/api/smsapi');
 
 $success = 0;
 $failed = 0;
