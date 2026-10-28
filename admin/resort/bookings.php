@@ -1447,18 +1447,33 @@ if (!empty($bookingIds)) {
 
         /* RESPONSIVE BREAKPOINTS */
         @media (max-width: 1024px) {
-            .page-container { padding: 20px; }
-            .inv-head-band, .inv-content { padding: 24px; }
+            .page-container { padding: 18px; }
+            .inv-head-band, .inv-content { padding: 22px; }
         }
 
         @media (max-width: 768px) {
-            .page-header-row { flex-direction: column; align-items: stretch; }
-            .header-actions { width: 100%; justify-content: flex-start; }
-            .controls-card { flex-direction: column; align-items: stretch; }
+            .page-container { padding: 12px 4px; }
+            .page-header-row { flex-direction: column; align-items: stretch; gap: 14px; }
+            .header-title-area h1 { font-size: 20px; }
+            .header-title-area p { font-size: 13px; }
+            .header-actions { width: 100%; flex-direction: column; gap: 8px; }
+            .btn-action-outline, .btn-action-solid { width: 100%; justify-content: center; }
+            .controls-card { flex-direction: column; align-items: stretch; padding: 14px 12px; gap: 12px; }
+            .filter-tabs-cluster { overflow-x: auto; width: 100%; flex-wrap: nowrap; -webkit-overflow-scrolling: touch; padding-bottom: 4px; }
+            .filter-tab { white-space: nowrap; font-size: 12px; padding: 6px 12px; }
             .search-container { width: 100%; max-width: 100%; }
             .search-form-wrap { max-width: 100%; }
+            .inv-modal-box { max-width: 100% !important; border-radius: 16px !important; margin: auto !important; }
+            .inv-head-band, .inv-content { padding: 16px 14px; }
+            .inv-brand h2 { font-size: 18px; }
             .inv-grid-cards { grid-template-columns: 1fr; }
             .form-row-grid { grid-template-columns: 1fr; }
+            .inv-summary-box { width: 100%; }
+            .inv-footer-actions { flex-direction: column; gap: 8px; }
+            .inv-footer-actions button, .inv-footer-actions a { width: 100%; justify-content: center; }
+            .table-card { border-radius: 14px; }
+            .bookings-table th, .bookings-table td { padding: 12px 10px; font-size: 13px; }
+            .tbl-actions-flex { flex-wrap: wrap; gap: 4px; }
         }
     </style>
 </head>

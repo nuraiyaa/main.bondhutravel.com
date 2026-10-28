@@ -1094,6 +1094,124 @@ function get_admin_room_thumb($room_id, $image_field) {
             border-color: var(--primary);
             color: var(--primary);
         }
+
+        /* =======================================================
+           RESPONSIVE BREAKPOINTS
+           ======================================================= */
+        @media (max-width: 1200px) {
+            .metric-cards-grid {
+                grid-template-columns: repeat(2, 1fr);
+                gap: 14px;
+            }
+        }
+
+        @media (max-width: 768px) {
+            .page-container {
+                padding: 12px 4px;
+            }
+
+            .page-header-row {
+                flex-direction: column;
+                align-items: stretch;
+                gap: 14px;
+            }
+
+            .header-title-area h1 {
+                font-size: 20px;
+            }
+
+            .header-title-area p {
+                font-size: 13px;
+            }
+
+            .btn-cta-primary {
+                width: 100%;
+                justify-content: center;
+            }
+
+            .metric-cards-grid {
+                grid-template-columns: 1fr 1fr;
+                gap: 10px;
+            }
+
+            .metric-card {
+                padding: 14px 12px;
+            }
+
+            .metric-val {
+                font-size: 20px;
+            }
+
+            .controls-card {
+                flex-direction: column;
+                align-items: stretch;
+                gap: 12px;
+                padding: 14px;
+            }
+
+            .table-search-box {
+                max-width: 100%;
+                width: 100%;
+            }
+
+            .filter-tabs-cluster {
+                overflow-x: auto;
+                width: 100%;
+                padding-bottom: 4px;
+            }
+
+            .table-card {
+                border-radius: 14px;
+            }
+
+            .rooms-table th,
+            .rooms-table td {
+                padding: 12px 10px;
+                font-size: 13px;
+            }
+
+            .tbl-actions-flex {
+                flex-wrap: wrap;
+                gap: 4px;
+            }
+
+            /* Modal Responsive */
+            .modal-box {
+                padding: 20px 16px;
+                border-radius: 16px;
+                max-width: 100%;
+            }
+
+            .form-grid-2 {
+                grid-template-columns: 1fr;
+                gap: 12px;
+            }
+
+            .gallery-media-grid {
+                grid-template-columns: repeat(2, 1fr);
+                gap: 10px;
+            }
+
+            .modal-footer {
+                flex-direction: column-reverse;
+                gap: 8px;
+            }
+
+            .modal-footer button {
+                width: 100%;
+                justify-content: center;
+            }
+        }
+
+        @media (max-width: 480px) {
+            .metric-cards-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .gallery-media-grid {
+                grid-template-columns: 1fr;
+            }
+        }
     </style>
 </head>
 <body>

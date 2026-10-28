@@ -77,6 +77,7 @@ $result = $conn->query($query);
 <head>
 
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Customers - Bondhu Travel</title>
 
 <link rel="stylesheet"
@@ -373,6 +374,52 @@ table tbody td{
 .info-card p{
     color:#0f172a;
     font-weight:700;
+}
+
+@media (max-width: 768px) {
+    .page {
+        padding: 12px 4px;
+    }
+    .page-top {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 14px;
+    }
+    .page-title h1 {
+        font-size: 22px;
+    }
+    .search-form {
+        min-width: unset;
+        width: 100%;
+    }
+    .sms-card {
+        padding: 16px 12px;
+        border-radius: 16px;
+    }
+    .sms-actions {
+        flex-direction: column;
+    }
+    .sms-btn {
+        width: 100%;
+        text-align: center;
+    }
+    .table-card {
+        border-radius: 16px;
+    }
+    .modal-content {
+        max-width: 100%;
+        border-radius: 16px;
+    }
+    .modal-top {
+        padding: 20px 16px;
+    }
+    .modal-body {
+        padding: 16px 12px;
+    }
+    .info-grid {
+        grid-template-columns: 1fr;
+        gap: 12px;
+    }
 }
 
 </style>

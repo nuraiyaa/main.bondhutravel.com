@@ -82,6 +82,7 @@ $coupons = $conn->query("SELECT * FROM coupons ORDER BY id DESC");
 <html>
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Coupons - Bondhu Travel</title>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
     <link rel="stylesheet" href="admin.css">
@@ -102,6 +103,8 @@ $coupons = $conn->query("SELECT * FROM coupons ORDER BY id DESC");
             justify-content: space-between;
             align-items: center;
             margin-bottom: 25px;
+            gap: 16px;
+            flex-wrap: wrap;
         }
 
         .page-title h1 {
@@ -351,6 +354,41 @@ $coupons = $conn->query("SELECT * FROM coupons ORDER BY id DESC");
         }
 
         .btn-submit:hover { background: #1d4ed8; }
+
+        @media (max-width: 768px) {
+            .page {
+                padding: 14px 4px;
+            }
+            .page-top {
+                flex-direction: column;
+                align-items: stretch;
+                gap: 14px;
+            }
+            .page-title h1 {
+                font-size: 22px;
+            }
+            .btn-add {
+                width: 100%;
+                justify-content: center;
+            }
+            .card {
+                padding: 16px 12px;
+                border-radius: 16px;
+            }
+            .modal-content {
+                max-width: 100%;
+                border-radius: 16px;
+            }
+            .modal-body {
+                padding: 18px 16px;
+            }
+            .modal-footer {
+                flex-direction: column;
+            }
+            .modal-footer button {
+                width: 100%;
+            }
+        }
     </style>
 </head>
 <body>
@@ -367,7 +405,7 @@ $coupons = $conn->query("SELECT * FROM coupons ORDER BY id DESC");
                     <p>Manage discounts, percentage-off campaigns, and booking coupons</p>
                 </div>
                 <button class="btn-add" onclick="openAddModal()">
-                    <i class="fa fa-plus"></i> Add Coupon
+                    <i class="fa-solid fa-plus"></i> Add Coupon
                 </button>
             </div>
 
@@ -380,7 +418,7 @@ $coupons = $conn->query("SELECT * FROM coupons ORDER BY id DESC");
             <?php endif; ?>
 
             <div class="card">
-                <div style="overflow-x: auto;">
+                <div class="table-responsive">
                     <table class="modern-table">
                         <thead>
                             <tr>

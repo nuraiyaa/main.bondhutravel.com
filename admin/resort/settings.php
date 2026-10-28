@@ -119,6 +119,7 @@ $resorts = $conn->query("SELECT * FROM resorts ORDER BY id ASC");
 <html>
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Settings - Bondhu Travel</title>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
     <link rel="stylesheet" href="admin.css">
@@ -369,6 +370,64 @@ $resorts = $conn->query("SELECT * FROM resorts ORDER BY id ASC");
         .upload-form-container {
             max-width: 500px;
             margin-bottom: 30px;
+        }
+
+        @media (max-width: 768px) {
+            .page {
+                padding: 12px 4px;
+            }
+            .page-top {
+                flex-direction: column;
+                align-items: stretch;
+                gap: 14px;
+            }
+            .page-title h1 {
+                font-size: 22px;
+            }
+            .tabs-header {
+                overflow-x: auto;
+                white-space: nowrap;
+                gap: 6px;
+                -webkit-overflow-scrolling: touch;
+                padding-bottom: 2px;
+            }
+            .tab-btn {
+                padding: 10px 14px;
+                font-size: 13.5px;
+            }
+            .resort-grid {
+                grid-template-columns: 1fr;
+            }
+            .card {
+                padding: 16px 12px;
+                border-radius: 16px;
+            }
+            .form-grid {
+                grid-template-columns: 1fr;
+            }
+            .form-group-full {
+                grid-column: span 1;
+            }
+            .modal-content {
+                max-width: 100%;
+                border-radius: 16px;
+            }
+            .modal-body {
+                padding: 18px 14px;
+            }
+            .modal-footer {
+                flex-direction: column;
+            }
+            .modal-footer button {
+                width: 100%;
+            }
+            .image-grid {
+                grid-template-columns: 1fr;
+                gap: 16px;
+            }
+            .upload-form-container {
+                max-width: 100%;
+            }
         }
     </style>
 </head>

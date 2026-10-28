@@ -1008,30 +1008,59 @@ if ($hour >= 12 && $hour < 17) {
 
         @media (max-width: 768px) {
             .dashboard-container {
-                padding: 16px;
+                padding: 12px 4px;
+            }
+
+            .dash-header {
+                flex-direction: column;
+                align-items: stretch;
+                gap: 14px;
             }
 
             .dash-greeting h1 {
-                font-size: 22px;
+                font-size: 20px;
             }
 
             .kpi-cards-grid {
                 grid-template-columns: 1fr 1fr;
-                gap: 12px;
+                gap: 10px;
+            }
+
+            .kpi-card {
+                padding: 16px 14px;
             }
 
             .kpi-value {
-                font-size: 24px;
+                font-size: 22px;
             }
 
             .period-filters {
                 width: 100%;
-                justify-content: space-between;
+                overflow-x: auto;
+                justify-content: flex-start;
+                padding-bottom: 4px;
             }
 
             .filter-link {
-                padding: 6px 10px;
+                padding: 6px 12px;
                 font-size: 12px;
+                white-space: nowrap;
+            }
+
+            .dash-card {
+                padding: 16px 14px;
+                border-radius: 16px;
+            }
+
+            .dash-card-header {
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 8px;
+            }
+
+            .dash-modal-box {
+                padding: 20px 16px;
+                max-width: 100%;
             }
         }
 

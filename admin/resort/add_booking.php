@@ -389,6 +389,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['create_booking']) ||
             .booking-grid {
                 grid-template-columns: 1fr;
             }
+            .sticky-summary {
+                position: static !important;
+                top: 0 !important;
+            }
+        }
+
+        @media(max-width: 768px) {
+            .page-container {
+                padding: 12px 4px;
+            }
+            .page-header-row {
+                flex-direction: column;
+                align-items: stretch;
+                gap: 14px;
+            }
+            .header-title-area h1 {
+                font-size: 20px;
+            }
+            .header-title-area p {
+                font-size: 13px;
+            }
+            .panel-card, .summary-card {
+                padding: 16px 14px;
+                border-radius: 16px;
+            }
+            .rooms-grid {
+                grid-template-columns: 1fr;
+            }
+            .btn-cta-primary {
+                width: 100%;
+                justify-content: center;
+            }
         }
 
         /* Cards */

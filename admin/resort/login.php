@@ -45,6 +45,7 @@ if(isset($_POST['login'])){
 <html>
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Admin Login - Bondhu Travel</title>
 
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
@@ -55,23 +56,25 @@ if(isset($_POST['login'])){
             margin:0;
             padding:0;
             box-sizing:border-box;
-            font-family:Arial, sans-serif;
+            font-family: 'Plus Jakarta Sans', Arial, sans-serif;
         }
 
         body{
-            height:100vh;
+            min-height:100vh;
             display:flex;
             justify-content:center;
             align-items:center;
             background:#f4f7fb;
+            padding: 16px;
         }
 
         .login-box{
-            width:380px;
+            width:100%;
+            max-width:390px;
             background:#fff;
-            padding:35px;
+            padding:35px 25px;
             border-radius:15px;
-            box-shadow:0 5px 20px rgba(0,0,0,0.1);
+            box-shadow:0 5px 20px rgba(0,0,0,0.08);
         }
 
         .login-box h2{

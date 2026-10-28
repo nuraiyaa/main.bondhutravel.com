@@ -914,15 +914,52 @@ if ($roomRevRes) {
 
         @media (max-width: 768px) {
             .reports-container {
-                padding: 16px;
+                padding: 12px 4px;
             }
 
             .filter-grid-layout {
                 grid-template-columns: 1fr;
+                gap: 12px;
+            }
+
+            .filter-card {
+                padding: 16px 14px;
+                border-radius: 16px;
+            }
+
+            .quick-presets-strip {
+                overflow-x: auto;
+                width: 100%;
+                padding-bottom: 4px;
             }
 
             .stats-cards-row {
                 grid-template-columns: 1fr 1fr;
+                gap: 10px;
+            }
+
+            .stat-box {
+                padding: 16px 12px;
+            }
+
+            .stat-val {
+                font-size: 20px;
+            }
+
+            .chart-card {
+                padding: 16px 14px;
+                border-radius: 16px;
+            }
+
+            .report-table-card {
+                padding: 16px 14px;
+                border-radius: 16px;
+            }
+        }
+
+        @media (max-width: 480px) {
+            .stats-cards-row {
+                grid-template-columns: 1fr;
             }
         }
     </style>

@@ -2,6 +2,9 @@
 $current_page = basename($_SERVER['PHP_SELF']);
 ?>
 
+<!-- Mobile Sidebar Backdrop Overlay -->
+<div class="sidebar-overlay" id="sidebarOverlay"></div>
+
 <div class="sidebar" id="sidebar">
 
     <div class="sidebar-top">
@@ -10,6 +13,10 @@ $current_page = basename($_SERVER['PHP_SELF']);
             <i class="fa-solid fa-umbrella-beach"></i>
             <span>Bondhu Admin</span>
         </div>
+
+        <button class="sidebar-close-btn" id="sidebarCloseBtn" type="button" aria-label="Close Sidebar">
+            <i class="fa-solid fa-xmark"></i>
+        </button>
 
     </div>
 
