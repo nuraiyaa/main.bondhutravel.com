@@ -149,11 +149,20 @@ function send_resort_sms($conn, $phone, $message) {
 
     $phone_clean = preg_replace('/[^0-9]/', '', $phone);
     if (empty($phone_clean)) {
-        return ['success' => false, 'message' => 'Invalid phone number.'];
+        return ['success' => false, 'message' => 'Please provide a valid phone number.'];
     }
 
-    if (substr($phone_clean, 0, 2) !== '88') {
-        $phone_clean = '88' . ltrim($phone_clean, '0');
+    // Format to standard 13-digit Bangladeshi format: 8801XXXXXXXXX
+    if (substr($phone_clean, 0, 4) === '8801' && strlen($phone_clean) === 13) {
+        // already in 8801XXXXXXXXX format
+    } elseif (substr($phone_clean, 0, 2) === '01' && strlen($phone_clean) === 11) {
+        $phone_clean = '88' . $phone_clean;
+    } elseif (substr($phone_clean, 0, 1) === '1' && strlen($phone_clean) === 10) {
+        $phone_clean = '880' . $phone_clean;
+    } elseif (substr($phone_clean, 0, 3) === '881' && strlen($phone_clean) === 12) {
+        $phone_clean = '880' . substr($phone_clean, 2);
+    } elseif (substr($phone_clean, 0, 2) !== '88') {
+        $phone_clean = '88' . $phone_clean;
     }
 
     $api_key = get_system_setting($conn, 'sms_api_key', '4z7S4EpRSCfhzRCZaVht');
@@ -168,6 +177,9 @@ function send_resort_sms($conn, $phone, $message) {
         'message'  => $message
     ];
 
+    $response = false;
+    $curl_err = '';
+
     if (function_exists('curl_init')) {
         $ch = curl_init();
         curl_setopt($ch, CURLOPT_URL, $api_url);
@@ -178,27 +190,6 @@ function send_resort_sms($conn, $phone, $message) {
         $response = curl_exec($ch);
         $curl_err = curl_error($ch);
         curl_close($ch);
-
-        if ($response === false) {
-            return ['success' => false, 'message' => 'cURL connection error: ' . $curl_err];
-        }
-
-        $json = json_decode($response, true);
-        $is_success = false;
-        if (is_array($json)) {
-            $code = $json['response_code'] ?? 0;
-            if ($code == 202 || (isset($json['success_message']))) {
-                $is_success = true;
-            }
-        } elseif (stripos($response, 'success') !== false || stripos($response, '202') !== false) {
-            $is_success = true;
-        }
-
-        return [
-            'success'  => $is_success,
-            'response' => $response,
-            'raw'      => $json ?: $response
-        ];
     } else {
         $context = stream_context_create([
             'http' => [
@@ -209,11 +200,37 @@ function send_resort_sms($conn, $phone, $message) {
             ]
         ]);
         $response = @file_get_contents($api_url, false, $context);
-        return [
-            'success'  => ($response !== false),
-            'response' => $response ?: 'No response from SMS gateway'
-        ];
     }
+
+    if ($response === false) {
+        return ['success' => false, 'message' => 'Failed to connect to SMS Gateway' . ($curl_err ? ': ' . $curl_err : '.')];
+    }
+
+    $json = json_decode($response, true);
+    $is_success = false;
+    $err_msg = '';
+
+    if (is_array($json)) {
+        $code = isset($json['response_code']) ? (int)$json['response_code'] : 0;
+        if ($code === 202) {
+            $is_success = true;
+        } else {
+            $err_msg = !empty($json['error_message']) ? $json['error_message'] : (!empty($json['message']) ? $json['message'] : 'Gateway returned code ' . $code);
+        }
+    } elseif (is_string($response)) {
+        if (stripos($response, '"response_code":202') !== false || stripos($response, '"response_code": 202') !== false) {
+            $is_success = true;
+        } else {
+            $err_msg = strip_tags($response);
+        }
+    }
+
+    return [
+        'success'  => $is_success,
+        'message'  => $is_success ? 'SMS submitted successfully.' : ($err_msg ?: 'Failed to deliver SMS.'),
+        'response' => $response,
+        'raw'      => $json ?: $response
+    ];
 }
 
 /**

@@ -1176,7 +1176,8 @@ function executeSmsTest() {
             resBox.innerHTML = '<i class="fa-solid fa-circle-check"></i> <strong>Success!</strong> SMS delivered to gateway.<br><small style="opacity:0.85;">' + (typeof data.response === 'string' ? data.response : JSON.stringify(data.response)) + '</small>';
         } else {
             resBox.className = 'test-result-box error';
-            resBox.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i> <strong>Failed:</strong> ' + (data.message || 'Unknown gateway error') + '<br><small style="opacity:0.85;">' + (typeof data.response === 'string' ? data.response : '') + '</small>';
+            const detail = typeof data.response === 'string' ? data.response : JSON.stringify(data.response || data.raw || '');
+            resBox.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i> <strong>Failed:</strong> ' + (data.message || 'Unknown gateway error') + (detail ? '<br><small style="opacity:0.85;">' + detail + '</small>' : '');
         }
     })
     .catch(err => {
