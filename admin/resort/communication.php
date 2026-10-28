@@ -250,7 +250,7 @@ $smtp_template   = get_system_setting($conn, 'smtp_template_confirmed', '');
         /* Status Cards Strip */
         .gateway-status-grid {
             display: grid;
-            grid-template-columns: repeat(3, 1fr);
+            grid-template-columns: repeat(2, 1fr);
             gap: 18px;
             margin-bottom: 26px;
         }
@@ -285,11 +285,6 @@ $smtp_template   = get_system_setting($conn, 'smtp_template_confirmed', '');
         .status-box-icon.email {
             background: #f0fdf4;
             color: var(--success);
-        }
-
-        .status-box-icon.balance {
-            background: #fffbeb;
-            color: var(--warning);
         }
 
         .status-box-details {
@@ -794,21 +789,6 @@ $smtp_template   = get_system_setting($conn, 'smtp_template_confirmed', '');
             </div>
 
             <div class="status-box-card">
-                <div class="status-box-icon balance">
-                    <i class="fa-solid fa-wallet"></i>
-                </div>
-                <div class="status-box-details">
-                    <div class="status-box-label">BulkSMSBD Balance</div>
-                    <div class="status-box-val">
-                        <span id="liveBalanceText">Checking...</span>
-                        <button type="button" class="btn-secondary-action" onclick="fetchSmsBalance()" style="padding:2px 8px;font-size:11px;" title="Refresh Balance">
-                            <i class="fa-solid fa-rotate"></i>
-                        </button>
-                    </div>
-                </div>
-            </div>
-
-            <div class="status-box-card">
                 <div class="status-box-icon email">
                     <i class="fa-solid fa-envelope-circle-check"></i>
                 </div>
@@ -907,7 +887,7 @@ $smtp_template   = get_system_setting($conn, 'smtp_template_confirmed', '');
                         <i class="fa-solid fa-vial-circle-check" style="color:var(--primary);"></i>
                         Live SMS Test Tool
                     </div>
-                    <p style="font-size:13px;color:var(--slate-500);margin-top:0;">Send a real test SMS message to verify gateway balance and number delivery.</p>
+                    <p style="font-size:13px;color:var(--slate-500);margin-top:0;">Send a real test SMS message to verify gateway configuration and mobile delivery.</p>
 
                     <div class="form-group">
                         <label>Recipient Phone Number *</label>
@@ -1156,28 +1136,6 @@ function insertVariable(textareaId, variable) {
     area.selectionStart = area.selectionEnd = start + variable.length;
 }
 
-// Live SMS Balance Check
-function fetchSmsBalance() {
-    const balEl = document.getElementById('liveBalanceText');
-    const apiKey = document.getElementById('sms_api_key') ? document.getElementById('sms_api_key').value : '';
-    if (balEl) balEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
-
-    fetch('communication.php?ajax_action=get_sms_balance&api_key=' + encodeURIComponent(apiKey))
-        .then(res => res.json())
-        .then(data => {
-            if (balEl) {
-                if (data && data.success) {
-                    balEl.innerHTML = '<span style="color:#059669;">৳ ' + Number(data.balance).toFixed(2) + '</span>';
-                } else {
-                    balEl.innerHTML = '<span style="color:var(--danger);font-size:13px;">Error</span>';
-                }
-            }
-        })
-        .catch(() => {
-            if (balEl) balEl.innerHTML = '<span style="color:var(--slate-400);font-size:13px;">Unavailable</span>';
-        });
-}
-
 // Execute Live SMS Test
 function executeSmsTest() {
     const phone = document.getElementById('test_sms_phone').value.trim();
@@ -1216,7 +1174,6 @@ function executeSmsTest() {
         if (data && data.success) {
             resBox.className = 'test-result-box success';
             resBox.innerHTML = '<i class="fa-solid fa-circle-check"></i> <strong>Success!</strong> SMS delivered to gateway.<br><small style="opacity:0.85;">' + (typeof data.response === 'string' ? data.response : JSON.stringify(data.response)) + '</small>';
-            fetchSmsBalance();
         } else {
             resBox.className = 'test-result-box error';
             resBox.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i> <strong>Failed:</strong> ' + (data.message || 'Unknown gateway error') + '<br><small style="opacity:0.85;">' + (typeof data.response === 'string' ? data.response : '') + '</small>';
@@ -1292,11 +1249,6 @@ function executeSmtpTest() {
         resBox.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i> Communication error connecting to server.';
     });
 }
-
-// On Page Load: Check balance
-document.addEventListener('DOMContentLoaded', () => {
-    fetchSmsBalance();
-});
 </script>
 
 </body>
