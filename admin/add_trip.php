@@ -16,15 +16,15 @@ if(isset($_POST['submit'])){
     $location = $_POST['location'];
     $price = floatval($_POST['price'] ?? 0);
     $couple_price = floatval($_POST['couple_price'] ?? 0);
-    $group_size = $_POST['group_size'];
-    $transport = $_POST['transport'];
-    $arrival = $_POST['arrival_from'];
-    $accommodation = $_POST['accommodation'];
-    $itinerary = $_POST['itinerary'];
-    $include = $_POST['cost_include'];
-    $exclude = $_POST['cost_exclude'];
-    $payment = $_POST['payment_method'];
-    $description = $_POST['description'];
+    $group_size = $_POST['group_size'] ?? '';
+    $transport = $_POST['transport'] ?? '';
+    $arrival = $_POST['arrival_from'] ?? '';
+    $accommodation = $_POST['accommodation'] ?? '';
+    $itinerary = $_POST['itinerary'] ?? '';
+    $include = $_POST['cost_include'] ?? '';
+    $exclude = $_POST['cost_exclude'] ?? '';
+    $payment = $_POST['payment_method'] ?? '';
+    $description = $_POST['description'] ?? '';
 
     /* IMAGE */
     $image = time().'_'.$_FILES['image']['name'];
@@ -473,51 +473,6 @@ button:hover{
                         required>
                     </div>
 
-                </div>
-
-                <!-- ITINERARY -->
-                <div class="input-group full">
-                    <label>Trip Itinerary</label>
-
-                    <textarea
-                    name="itinerary"
-                    placeholder="Write detailed itinerary..."></textarea>
-                </div>
-
-                <!-- INCLUDE -->
-                <div class="input-group full">
-                    <label>Cost Includes</label>
-
-                    <textarea
-                    name="cost_include"
-                    placeholder="What's included in the package?"></textarea>
-                </div>
-
-                <!-- EXCLUDE -->
-                <div class="input-group full">
-                    <label>Cost Excludes</label>
-
-                    <textarea
-                    name="cost_exclude"
-                    placeholder="What's excluded from the package?"></textarea>
-                </div>
-
-                <!-- PAYMENT -->
-                <div class="input-group full">
-                    <label>Payment Method</label>
-
-                    <textarea
-                    name="payment_method"
-                    placeholder="Bkash / Nagad / Bank"></textarea>
-                </div>
-
-                <!-- DESCRIPTION -->
-                <div class="input-group full">
-                    <label>Trip Description</label>
-
-                    <textarea
-                    name="description"
-                    placeholder="Write trip description..."></textarea>
                 </div>
 
             </div>

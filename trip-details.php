@@ -111,52 +111,81 @@ if(!$trip){
                 </div>
             </div>
 
+            <?php 
+            $has_desc = !empty(trim($trip['description'] ?? ''));
+            $has_itin = !empty(trim($trip['itinerary'] ?? '')) && trim($trip['itinerary']) !== 'No itinerary available';
+            $has_cost = !empty(trim($trip['cost_include'] ?? '')) || !empty(trim($trip['cost_exclude'] ?? ''));
+            $has_pay  = !empty(trim($trip['payment_method'] ?? ''));
+            $has_package_tabs = $has_desc || $has_itin || $has_cost || $has_pay;
+            if ($has_package_tabs):
+            ?>
             <!-- TABS SECTION -->
             <div class="package-tabs">
                 <div class="tab-menu">
-                    <button class="tab-btn active" data-tab="package"><i class="fas fa-info-circle"></i> Description</button>
-                    <button class="tab-btn" data-tab="itinerary"><i class="fas fa-map-signs"></i> Itinerary</button>
-                    <button class="tab-btn" data-tab="cost"><i class="fas fa-wallet"></i> Costs Detail</button>
-                    <button class="tab-btn" data-tab="payment"><i class="fas fa-credit-card"></i> How to Pay</button>
+                    <?php if ($has_desc): ?>
+                        <button class="tab-btn active" data-tab="package"><i class="fas fa-info-circle"></i> Description</button>
+                    <?php endif; ?>
+                    <?php if ($has_itin): ?>
+                        <button class="tab-btn <?= !$has_desc ? 'active' : '' ?>" data-tab="itinerary"><i class="fas fa-map-signs"></i> Itinerary</button>
+                    <?php endif; ?>
+                    <?php if ($has_cost): ?>
+                        <button class="tab-btn <?= (!$has_desc && !$has_itin) ? 'active' : '' ?>" data-tab="cost"><i class="fas fa-wallet"></i> Costs Detail</button>
+                    <?php endif; ?>
+                    <?php if ($has_pay): ?>
+                        <button class="tab-btn <?= (!$has_desc && !$has_itin && !$has_cost) ? 'active' : '' ?>" data-tab="payment"><i class="fas fa-credit-card"></i> How to Pay</button>
+                    <?php endif; ?>
                 </div>
 
                 <div class="tab-content">
+                    <?php if ($has_desc): ?>
                     <div class="tab-pane active" id="package">
                         <div class="description-content">
                             <?php echo nl2br(htmlspecialchars($trip['description'] ?? '')); ?>
                         </div>
                     </div>
+                    <?php endif; ?>
 
-                    <div class="tab-pane" id="itinerary">
+                    <?php if ($has_itin): ?>
+                    <div class="tab-pane <?= !$has_desc ? 'active' : '' ?>" id="itinerary">
                         <div class="itinerary-timeline">
                             <?php 
-                            $itinerary = $trip['itinerary'] ?? 'No itinerary available';
+                            $itinerary = $trip['itinerary'] ?? '';
                             echo nl2br(htmlspecialchars($itinerary));
                             ?>
                         </div>
                     </div>
+                    <?php endif; ?>
 
-                    <div class="tab-pane" id="cost">
+                    <?php if ($has_cost): ?>
+                    <div class="tab-pane <?= (!$has_desc && !$has_itin) ? 'active' : '' ?>" id="cost">
                         <div class="cost-grid-splits">
+                            <?php if (!empty(trim($trip['cost_include'] ?? ''))): ?>
                             <div class="cost-box included">
                                 <h4><i class="fas fa-check-circle" style="color: var(--success);"></i> Package Includes</h4>
                                 <p><?php echo nl2br(htmlspecialchars($trip['cost_include'] ?? '')); ?></p>
                             </div>
+                            <?php endif; ?>
+                            <?php if (!empty(trim($trip['cost_exclude'] ?? ''))): ?>
                             <div class="cost-box excluded">
                                 <h4><i class="fas fa-times-circle" style="color: var(--danger);"></i> Package Excludes</h4>
                                 <p><?php echo nl2br(htmlspecialchars($trip['cost_exclude'] ?? '')); ?></p>
                             </div>
+                            <?php endif; ?>
                         </div>
                     </div>
+                    <?php endif; ?>
 
-                    <div class="tab-pane" id="payment">
+                    <?php if ($has_pay): ?>
+                    <div class="tab-pane <?= (!$has_desc && !$has_itin && !$has_cost) ? 'active' : '' ?>" id="payment">
                         <div class="payment-instructions-box">
                             <h4><i class="fas fa-shield-alt"></i> Payment Policy</h4>
                             <p><?php echo nl2br(htmlspecialchars($trip['payment_method'] ?? '')); ?></p>
                         </div>
                     </div>
+                    <?php endif; ?>
                 </div>
             </div>
+            <?php endif; ?>
         </div>
 
         <!-- RIGHT SIDEBAR -->

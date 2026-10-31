@@ -28,15 +28,15 @@ if(isset($_POST['submit'])){
     $location = $_POST['location'];
     $price = floatval($_POST['price'] ?? 0);
     $couple_price = floatval($_POST['couple_price'] ?? 0);
-    $group_size = $_POST['group_size'];
-    $transport = $_POST['transport'];
-    $arrival = $_POST['arrival_from'];
-    $accommodation = $_POST['accommodation'];
-    $itinerary = $_POST['itinerary'];
-    $include = $_POST['cost_include'];
-    $exclude = $_POST['cost_exclude'];
-    $payment = $_POST['payment_method'];
-    $description = $_POST['description'];
+    $group_size = $_POST['group_size'] ?? '';
+    $transport = $_POST['transport'] ?? '';
+    $arrival = $_POST['arrival_from'] ?? '';
+    $accommodation = $_POST['accommodation'] ?? '';
+    $itinerary = $_POST['itinerary'] ?? ($trip['itinerary'] ?? '');
+    $include = $_POST['cost_include'] ?? ($trip['cost_include'] ?? '');
+    $exclude = $_POST['cost_exclude'] ?? ($trip['cost_exclude'] ?? '');
+    $payment = $_POST['payment_method'] ?? ($trip['payment_method'] ?? '');
+    $description = $_POST['description'] ?? ($trip['description'] ?? '');
 
     /* IMAGE UPDATE */
     if(!empty($_FILES['image']['name'])){
@@ -363,15 +363,15 @@ textarea{
                 <h3><?= $trip['title'] ?></h3>
 
                 <p>
-                    📍 <?= $trip['location'] ?>
+                    <i class="fa-solid fa-location-dot" style="color:var(--primary);margin-right:6px;"></i><?= $trip['location'] ?>
                 </p>
 
                 <p>
-                    🗓 <?= date("d M Y", strtotime($trip['trip_date'])) ?>
+                    <i class="fa-solid fa-calendar-days" style="color:var(--primary);margin-right:6px;"></i><?= date("d M Y", strtotime($trip['trip_date'])) ?>
                 </p>
 
                 <p>
-                    💰 ৳<?= number_format($trip['price']) ?>
+                    <i class="fa-solid fa-bangladeshi-taka-sign" style="color:#059669;margin-right:6px;"></i><?= number_format($trip['price']) ?>
                 </p>
 
             </div>
@@ -529,56 +529,6 @@ textarea{
                         name="image">
 
                     </div>
-
-                </div>
-
-                <!-- ITINERARY -->
-                <div class="input-group full">
-
-                    <label>Trip Itinerary</label>
-
-                    <textarea
-                    name="itinerary"><?= htmlspecialchars($trip['itinerary']) ?></textarea>
-
-                </div>
-
-                <!-- INCLUDE -->
-                <div class="input-group full">
-
-                    <label>Cost Includes</label>
-
-                    <textarea
-                    name="cost_include"><?= htmlspecialchars($trip['cost_include']) ?></textarea>
-
-                </div>
-
-                <!-- EXCLUDE -->
-                <div class="input-group full">
-
-                    <label>Cost Excludes</label>
-
-                    <textarea
-                    name="cost_exclude"><?= htmlspecialchars($trip['cost_exclude']) ?></textarea>
-
-                </div>
-
-                <!-- PAYMENT -->
-                <div class="input-group full">
-
-                    <label>Payment Method</label>
-
-                    <textarea
-                    name="payment_method"><?= htmlspecialchars($trip['payment_method']) ?></textarea>
-
-                </div>
-
-                <!-- DESCRIPTION -->
-                <div class="input-group full">
-
-                    <label>Trip Description</label>
-
-                    <textarea
-                    name="description"><?= htmlspecialchars($trip['description']) ?></textarea>
 
                 </div>
 
