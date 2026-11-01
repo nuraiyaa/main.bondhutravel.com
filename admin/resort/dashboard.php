@@ -6,6 +6,36 @@ if (!isset($_SESSION['admin_id'])) {
     exit();
 }
 
+// Guarantee schema is initialized
+if (function_exists('init_multi_resort_system')) {
+    init_multi_resort_system($conn);
+}
+
+// Self-healing columns check
+$resortBookingCols = [];
+$chkRes = @$conn->query("SHOW COLUMNS FROM resort_booking");
+if ($chkRes) {
+    while ($c = $chkRes->fetch_assoc()) {
+        $resortBookingCols[] = $c['Field'];
+    }
+}
+if (!in_array('resort_id', $resortBookingCols)) {
+    @$conn->query("ALTER TABLE resort_booking ADD COLUMN resort_id INT DEFAULT 1");
+    @$conn->query("UPDATE resort_booking SET resort_id = 1 WHERE resort_id IS NULL OR resort_id = 0");
+}
+if (!in_array('refund_amount', $resortBookingCols)) {
+    @$conn->query("ALTER TABLE resort_booking ADD COLUMN refund_amount DECIMAL(10,2) DEFAULT 0.00");
+}
+if (!in_array('refund_note', $resortBookingCols)) {
+    @$conn->query("ALTER TABLE resort_booking ADD COLUMN refund_note TEXT NULL");
+}
+if (!in_array('advance', $resortBookingCols)) {
+    @$conn->query("ALTER TABLE resort_booking ADD COLUMN advance DECIMAL(10,2) DEFAULT 0.00");
+}
+if (!in_array('due', $resortBookingCols)) {
+    @$conn->query("ALTER TABLE resort_booking ADD COLUMN due DECIMAL(10,2) DEFAULT 0.00");
+}
+
 date_default_timezone_set("Asia/Dhaka");
 $admin_email = $_SESSION['admin_email'] ?? 'Admin';
 
@@ -16,14 +46,14 @@ $admin_email = $_SESSION['admin_email'] ?? 'Admin';
 */
 if (isset($_GET['approve'])) {
     $id = (int)$_GET['approve'];
-    $conn->query("UPDATE resort_booking SET status='confirmed', confirmed_by='$admin_email' WHERE id='$id'");
+    @$conn->query("UPDATE resort_booking SET status='confirmed', confirmed_by='$admin_email' WHERE id='$id'");
     header("Location: dashboard.php" . (isset($_GET['filter']) ? "?filter=" . urlencode($_GET['filter']) : ""));
     exit();
 }
 
 if (isset($_GET['reject'])) {
     $id = (int)$_GET['reject'];
-    $conn->query("UPDATE resort_booking SET status='cancelled' WHERE id='$id'");
+    @$conn->query("UPDATE resort_booking SET status='cancelled' WHERE id='$id'");
     header("Location: dashboard.php" . (isset($_GET['filter']) ? "?filter=" . urlencode($_GET['filter']) : ""));
     exit();
 }
@@ -52,80 +82,108 @@ $where = "WHERE " . implode(" AND ", $conds);
 | CORE METRICS & KPIS
 |--------------------------------------------------------------------------
 */
-$totalBookings = (int)($conn->query("SELECT COUNT(*) as total FROM resort_booking $where")->fetch_assoc()['total'] ?? 0);
+try {
+    $totalBookings = (int)($conn->query("SELECT COUNT(*) as total FROM resort_booking $where")->fetch_assoc()['total'] ?? 0);
+} catch (Throwable $e) { $totalBookings = 0; }
 
-$pendingBookings = (int)($conn->query("
-    SELECT COUNT(*) as total FROM resort_booking 
-    " . ($where ? $where . " AND" : "WHERE") . " status = 'pending'
-")->fetch_assoc()['total'] ?? 0);
+try {
+    $pendingBookings = (int)($conn->query("
+        SELECT COUNT(*) as total FROM resort_booking 
+        " . ($where ? $where . " AND" : "WHERE") . " status = 'pending'
+    ")->fetch_assoc()['total'] ?? 0);
+} catch (Throwable $e) { $pendingBookings = 0; }
 
-$confirmedBookings = (int)($conn->query("
-    SELECT COUNT(*) as total FROM resort_booking 
-    " . ($where ? $where . " AND" : "WHERE") . " status = 'confirmed'
-")->fetch_assoc()['total'] ?? 0);
+try {
+    $confirmedBookings = (int)($conn->query("
+        SELECT COUNT(*) as total FROM resort_booking 
+        " . ($where ? $where . " AND" : "WHERE") . " status = 'confirmed'
+    ")->fetch_assoc()['total'] ?? 0);
+} catch (Throwable $e) { $confirmedBookings = 0; }
 
-$cancelledBookings = (int)($conn->query("
-    SELECT COUNT(*) as total FROM resort_booking 
-    " . ($where ? $where . " AND" : "WHERE") . " status = 'cancelled'
-")->fetch_assoc()['total'] ?? 0);
+try {
+    $cancelledBookings = (int)($conn->query("
+        SELECT COUNT(*) as total FROM resort_booking 
+        " . ($where ? $where . " AND" : "WHERE") . " status = 'cancelled'
+    ")->fetch_assoc()['total'] ?? 0);
+} catch (Throwable $e) { $cancelledBookings = 0; }
 
-$refundedBookings = (int)($conn->query("
-    SELECT COUNT(*) as total FROM resort_booking 
-    " . ($where ? $where . " AND" : "WHERE") . " status = 'refunded'
-")->fetch_assoc()['total'] ?? 0);
+try {
+    $refundedBookings = (int)($conn->query("
+        SELECT COUNT(*) as total FROM resort_booking 
+        " . ($where ? $where . " AND" : "WHERE") . " status = 'refunded'
+    ")->fetch_assoc()['total'] ?? 0);
+} catch (Throwable $e) { $refundedBookings = 0; }
 
 $rejectedBookings = $cancelledBookings + $refundedBookings;
 
-$totalCustomers = (int)($conn->query("
-    SELECT COUNT(DISTINCT phone) as total FROM resort_booking $where
-")->fetch_assoc()['total'] ?? 0);
+try {
+    $totalCustomers = (int)($conn->query("
+        SELECT COUNT(DISTINCT phone) as total FROM resort_booking $where
+    ")->fetch_assoc()['total'] ?? 0);
+} catch (Throwable $e) { $totalCustomers = 0; }
 
 // FINANCIAL AGGREGATIONS
-// - Total Revenue: Confirmed bookings total volume, adjusted for any refunded amounts. Cancelled bookings contribute 0.
-// - Collected Amount: All advance/payments received for confirmed bookings, plus any net retained advance on refunded bookings. Cancelled bookings contribute 0.
-// - Due Amount: Only confirmed active bookings have outstanding due. Cancelled and refunded bookings are automatically adjusted to 0 due.
-$financialQuery = $conn->query("
-    SELECT 
-        SUM(CASE 
-            WHEN status = 'confirmed' THEN total 
-            WHEN status = 'refunded' THEN GREATEST(0, advance - COALESCE(refund_amount, 0))
-            ELSE 0 
-        END) as total_revenue,
-        SUM(CASE 
-            WHEN status = 'confirmed' THEN advance 
-            WHEN status = 'refunded' THEN GREATEST(0, advance - COALESCE(refund_amount, 0))
-            ELSE 0 
-        END) as collected_amount,
-        SUM(CASE 
-            WHEN status = 'confirmed' THEN GREATEST(0, due) 
-            ELSE 0 
-        END) as due_amount,
-        SUM(CASE 
-            WHEN status = 'refunded' THEN COALESCE(refund_amount, 0)
-            ELSE 0
-        END) as refunded_amount
-    FROM resort_booking 
-    $where
-");
-$finData = $financialQuery ? $financialQuery->fetch_assoc() : null;
-$totalEarnings  = (float)($finData['total_revenue'] ?? 0);
-$totalCollected = (float)($finData['collected_amount'] ?? 0);
-$totalDue       = (float)($finData['due_amount'] ?? 0);
-$totalRefunded  = (float)($finData['refunded_amount'] ?? 0);
+$totalEarnings  = 0.0;
+$totalCollected = 0.0;
+$totalDue       = 0.0;
+$totalRefunded  = 0.0;
+
+try {
+    $financialQuery = $conn->query("
+        SELECT 
+            SUM(CASE 
+                WHEN status = 'confirmed' THEN total 
+                WHEN status = 'refunded' THEN GREATEST(0, advance - COALESCE(refund_amount, 0))
+                ELSE 0 
+            END) as total_revenue,
+            SUM(CASE 
+                WHEN status = 'confirmed' THEN advance 
+                WHEN status = 'refunded' THEN GREATEST(0, advance - COALESCE(refund_amount, 0))
+                ELSE 0 
+            END) as collected_amount,
+            SUM(CASE 
+                WHEN status = 'confirmed' THEN GREATEST(0, due) 
+                ELSE 0 
+            END) as due_amount,
+            SUM(CASE 
+                WHEN status = 'refunded' THEN COALESCE(refund_amount, 0)
+                ELSE 0
+            END) as refunded_amount
+        FROM resort_booking 
+        $where
+    ");
+    $finData = $financialQuery ? $financialQuery->fetch_assoc() : null;
+    $totalEarnings  = (float)($finData['total_revenue'] ?? 0);
+    $totalCollected = (float)($finData['collected_amount'] ?? 0);
+    $totalDue       = (float)($finData['due_amount'] ?? 0);
+    $totalRefunded  = (float)($finData['refunded_amount'] ?? 0);
+} catch (Throwable $e) {
+    try {
+        $simpleFin = $conn->query("SELECT SUM(total) as rev, SUM(advance) as adv FROM resort_booking $where");
+        if ($simpleFin && ($s = $simpleFin->fetch_assoc())) {
+            $totalEarnings = (float)($s['rev'] ?? 0);
+            $totalCollected = (float)($s['adv'] ?? 0);
+        }
+    } catch (Throwable $e2) {}
+}
 
 // Total active rooms count
-$totalRoomsCount = (int)($conn->query("SELECT COUNT(*) as total FROM rooms WHERE status = 1 AND (resort_id = 1 OR resort_id IS NULL OR resort_id = 0)")->fetch_assoc()['total'] ?? 12);
+try {
+    $totalRoomsCount = (int)($conn->query("SELECT COUNT(*) as total FROM rooms WHERE status = 1 AND (resort_id = 1 OR resort_id IS NULL OR resort_id = 0)")->fetch_assoc()['total'] ?? 12);
+} catch (Throwable $e) { $totalRoomsCount = 12; }
 
 // Today's occupancy count
-$occupiedTodayCount = (int)($conn->query("
-    SELECT COUNT(DISTINCT rbr.room_id) as total 
-    FROM resort_booking_rooms rbr 
-    INNER JOIN resort_booking rb ON rb.id = rbr.booking_id 
-    WHERE rb.status = 'confirmed' 
-    AND (rb.resort_id = 1 OR rb.resort_id IS NULL OR rb.resort_id = 0)
-    AND CURDATE() >= rb.checkin 
-    AND CURDATE() < rb.checkout
-")->fetch_assoc()['total'] ?? 0);
+try {
+    $occupiedTodayCount = (int)($conn->query("
+        SELECT COUNT(DISTINCT rbr.room_id) as total 
+        FROM resort_booking_rooms rbr 
+        INNER JOIN resort_booking rb ON rb.id = rbr.booking_id 
+        WHERE rb.status = 'confirmed' 
+        AND (rb.resort_id = 1 OR rb.resort_id IS NULL OR rb.resort_id = 0)
+        AND CURDATE() >= rb.checkin 
+        AND CURDATE() < rb.checkout
+    ")->fetch_assoc()['total'] ?? 0);
+} catch (Throwable $e) { $occupiedTodayCount = 0; }
 
 $occupancyRate = $totalRoomsCount > 0 ? round(($occupiedTodayCount / $totalRoomsCount) * 100) : 0;
 
@@ -134,25 +192,29 @@ $occupancyRate = $totalRoomsCount > 0 ? round(($occupiedTodayCount / $totalRooms
 | TODAY'S OPERATIONS (CHECK-INS & CHECK-OUTS)
 |--------------------------------------------------------------------------
 */
-$todayCheckins = $conn->query("
-    SELECT rb.*, GROUP_CONCAT(r.name SEPARATOR ', ') as room_names 
-    FROM resort_booking rb 
-    LEFT JOIN resort_booking_rooms rbr ON rb.id = rbr.booking_id 
-    LEFT JOIN rooms r ON rbr.room_id = r.id 
-    WHERE rb.checkin = CURDATE() AND rb.status != 'cancelled' AND (rb.resort_id = 1 OR rb.resort_id IS NULL OR rb.resort_id = 0)
-    GROUP BY rb.id 
-    ORDER BY rb.id DESC
-");
+try {
+    $todayCheckins = $conn->query("
+        SELECT rb.*, GROUP_CONCAT(r.name SEPARATOR ', ') as room_names 
+        FROM resort_booking rb 
+        LEFT JOIN resort_booking_rooms rbr ON rb.id = rbr.booking_id 
+        LEFT JOIN rooms r ON rbr.room_id = r.id 
+        WHERE rb.checkin = CURDATE() AND rb.status != 'cancelled' AND (rb.resort_id = 1 OR rb.resort_id IS NULL OR rb.resort_id = 0)
+        GROUP BY rb.id 
+        ORDER BY rb.id DESC
+    ");
+} catch (Throwable $e) { $todayCheckins = false; }
 
-$todayCheckouts = $conn->query("
-    SELECT rb.*, GROUP_CONCAT(r.name SEPARATOR ', ') as room_names 
-    FROM resort_booking rb 
-    LEFT JOIN resort_booking_rooms rbr ON rb.id = rbr.booking_id 
-    LEFT JOIN rooms r ON rbr.room_id = r.id 
-    WHERE rb.checkout = CURDATE() AND rb.status != 'cancelled' AND (rb.resort_id = 1 OR rb.resort_id IS NULL OR rb.resort_id = 0)
-    GROUP BY rb.id 
-    ORDER BY rb.id DESC
-");
+try {
+    $todayCheckouts = $conn->query("
+        SELECT rb.*, GROUP_CONCAT(r.name SEPARATOR ', ') as room_names 
+        FROM resort_booking rb 
+        LEFT JOIN resort_booking_rooms rbr ON rb.id = rbr.booking_id 
+        LEFT JOIN rooms r ON rbr.room_id = r.id 
+        WHERE rb.checkout = CURDATE() AND rb.status != 'cancelled' AND (rb.resort_id = 1 OR rb.resort_id IS NULL OR rb.resort_id = 0)
+        GROUP BY rb.id 
+        ORDER BY rb.id DESC
+    ");
+} catch (Throwable $e) { $todayCheckouts = false; }
 
 /*
 |--------------------------------------------------------------------------
@@ -168,16 +230,20 @@ for ($i = 6; $i >= 0; $i--) {
     $label = date("D, d M", strtotime($date));
     $chartLabels[] = $label;
 
-    $dayData = $conn->query("
-        SELECT 
-            COUNT(*) as bookings_count,
-            COALESCE(SUM(CASE WHEN status = 'confirmed' THEN total ELSE 0 END), 0) as daily_revenue
-        FROM resort_booking
-        WHERE DATE(created_at) = '$date' AND (resort_id = 1 OR resort_id IS NULL OR resort_id = 0)
-    ")->fetch_assoc();
-
-    $chartRevenue[] = (float)$dayData['daily_revenue'];
-    $chartBookings[] = (int)$dayData['bookings_count'];
+    try {
+        $dayData = $conn->query("
+            SELECT 
+                COUNT(*) as bookings_count,
+                COALESCE(SUM(CASE WHEN status = 'confirmed' THEN total ELSE 0 END), 0) as daily_revenue
+            FROM resort_booking
+            WHERE DATE(created_at) = '$date' AND (resort_id = 1 OR resort_id IS NULL OR resort_id = 0)
+        ")->fetch_assoc();
+        $chartRevenue[] = (float)($dayData['daily_revenue'] ?? 0);
+        $chartBookings[] = (int)($dayData['bookings_count'] ?? 0);
+    } catch (Throwable $e) {
+        $chartRevenue[] = 0.0;
+        $chartBookings[] = 0;
+    }
 }
 
 /*
@@ -185,22 +251,24 @@ for ($i = 6; $i >= 0; $i--) {
 | ROOM LIVE STATUS (ALL ACTIVE ROOMS)
 |--------------------------------------------------------------------------
 */
-$roomsLiveRes = $conn->query("
-    SELECT r.id, r.name, r.price, r.max_guest, r.image, r.status,
-    (
-        SELECT COUNT(*) 
-        FROM resort_booking_rooms rbr 
-        INNER JOIN resort_booking rb ON rb.id = rbr.booking_id 
-        WHERE rbr.room_id = r.id 
-        AND rb.status = 'confirmed' 
-        AND CURDATE() >= rb.checkin 
-        AND CURDATE() < rb.checkout
-    ) as is_occupied_today
-    FROM rooms r 
-    WHERE r.status = 1 AND (r.resort_id = 1 OR r.resort_id IS NULL OR r.resort_id = 0)
-    ORDER BY r.id ASC
-    LIMIT 12
-");
+try {
+    $roomsLiveRes = $conn->query("
+        SELECT r.id, r.name, r.price, r.max_guest, r.image, r.status,
+        (
+            SELECT COUNT(*) 
+            FROM resort_booking_rooms rbr 
+            INNER JOIN resort_booking rb ON rb.id = rbr.booking_id 
+            WHERE rbr.room_id = r.id 
+            AND rb.status = 'confirmed' 
+            AND CURDATE() >= rb.checkin 
+            AND CURDATE() < rb.checkout
+        ) as is_occupied_today
+        FROM rooms r 
+        WHERE r.status = 1 AND (r.resort_id = 1 OR r.resort_id IS NULL OR r.resort_id = 0)
+        ORDER BY r.id ASC
+        LIMIT 12
+    ");
+} catch (Throwable $e) { $roomsLiveRes = false; }
 
 /*
 |--------------------------------------------------------------------------
@@ -218,7 +286,9 @@ $recentQuery = "
     ORDER BY rb.id DESC 
     LIMIT 15
 ";
-$recentResult = $conn->query($recentQuery);
+try {
+    $recentResult = $conn->query($recentQuery);
+} catch (Throwable $e) { $recentResult = false; }
 
 // Helper to find photo on disk
 function get_room_thumb($room_id, $db_image) {

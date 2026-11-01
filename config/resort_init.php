@@ -2,15 +2,15 @@
 /**
  * Auto-initialization and Self-Healing for Multi-Resort System
  * Ensures both Beach Bindu Eco Resort and Dipaloy Resort Saintmartin are registered,
- * tables have proper columns and indexes, and starter rooms are available.
+ * all supporting tables have proper columns and indexes, and starter rooms are available.
  */
 function init_multi_resort_system($conn) {
     static $done = false;
-    if ($done) return;
+    if ($done || !$conn) return;
 
+    // 1. Ensure 'resorts' table exists and has proper columns
     try {
-        // 1. Ensure 'resorts' table exists and has proper columns
-        $conn->query("
+        @$conn->query("
             CREATE TABLE IF NOT EXISTS `resorts` (
                 `id` int(11) NOT NULL AUTO_INCREMENT,
                 `name` varchar(255) DEFAULT NULL,
@@ -25,8 +25,56 @@ function init_multi_resort_system($conn) {
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
         ");
 
-        // 1.1 Ensure 'room_date_prices' table exists
-        $conn->query("
+        $rCols = [];
+        $rcRes = @$conn->query("SHOW COLUMNS FROM `resorts`");
+        if ($rcRes) {
+            while ($c = $rcRes->fetch_assoc()) {
+                $rCols[] = $c['Field'];
+            }
+        }
+        if (!in_array('tax', $rCols)) {
+            @$conn->query("ALTER TABLE `resorts` ADD COLUMN `tax` int(11) DEFAULT 0");
+        }
+
+        // Beach Bindu Eco Resort (id=1)
+        @$conn->query("
+            INSERT INTO `resorts` (`id`, `name`, `description`, `location`, `image`, `discount`, `price`, `tax`)
+            VALUES (1, 'Beach Bindu Eco Resort', 'সরাসরি সাগরের মুখোমুখি প্রিমিয়াম বিচফ্রন্ট ইকো রিসোর্ট। নারিকেল কুঞ্জে ঘেরা মনোরম পরিবেশ ও আধুনিক সুযোগ-সুবিধা।', 'Saint Martin', 'resort-1.webp', 10, 3500, 0)
+            ON DUPLICATE KEY UPDATE 
+                `name` = 'Beach Bindu Eco Resort',
+                `location` = 'Saint Martin'
+        ");
+        @$conn->query("UPDATE `resorts` SET `name` = 'Beach Bindu Eco Resort', `location` = 'Saint Martin' WHERE `id` = 1");
+
+        // Dipaloy Resort Saintmartin (id=2)
+        @$conn->query("
+            INSERT INTO `resorts` (`id`, `name`, `description`, `location`, `image`, `discount`, `price`, `tax`)
+            VALUES (2, 'Dipaloy Resort Saintmartin', 'সেন্টমার্টিন দ্বীপের অন্যতম জনপ্রিয় আধুনিক ও নিরিবিলি রিসোর্ট। পরিবার ও কাপলদের জন্য আরামদায়ক ও নিরাপদ আবাসন।', 'Saint Martin', 'resort-2.webp', 15, 3000, 0)
+            ON DUPLICATE KEY UPDATE 
+                `name` = 'Dipaloy Resort Saintmartin',
+                `location` = 'Saint Martin',
+                `image` = IF(`image` IS NULL OR `image` = '', 'resort-2.webp', `image`)
+        ");
+        @$conn->query("UPDATE `resorts` SET `name` = 'Dipaloy Resort Saintmartin', `location` = 'Saint Martin', `image` = 'resort-2.webp' WHERE `id` = 2");
+    } catch (Throwable $e) {}
+
+    // 2. Ensure 'resort_booking_rooms' table exists
+    try {
+        @$conn->query("
+            CREATE TABLE IF NOT EXISTS `resort_booking_rooms` (
+                `id` int(11) NOT NULL AUTO_INCREMENT,
+                `booking_id` int(11) NOT NULL,
+                `room_id` int(11) NOT NULL,
+                PRIMARY KEY (`id`),
+                KEY `idx_booking` (`booking_id`),
+                KEY `idx_room` (`room_id`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+        ");
+    } catch (Throwable $e) {}
+
+    // 3. Ensure 'room_date_prices' table exists
+    try {
+        @$conn->query("
             CREATE TABLE IF NOT EXISTS `room_date_prices` (
                 `id` int(11) NOT NULL AUTO_INCREMENT,
                 `room_id` int(11) NOT NULL,
@@ -38,43 +86,27 @@ function init_multi_resort_system($conn) {
                 KEY `idx_rdp_date` (`date`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
         ");
+    } catch (Throwable $e) {}
 
-        // 2. Ensure columns exist in 'resorts'
-        $rCols = [];
-        $rcRes = $conn->query("SHOW COLUMNS FROM `resorts`");
+    // 4. Ensure 'rooms' table has resort_id column and defaults set
+    try {
+        $roomCols = [];
+        $rcRes = @$conn->query("SHOW COLUMNS FROM `rooms`");
         if ($rcRes) {
             while ($c = $rcRes->fetch_assoc()) {
-                $rCols[] = $c['Field'];
+                $roomCols[] = $c['Field'];
             }
         }
-        if (!in_array('tax', $rCols)) {
-            @$conn->query("ALTER TABLE `resorts` ADD COLUMN `tax` int(11) DEFAULT 0");
+        if (!in_array('resort_id', $roomCols)) {
+            @$conn->query("ALTER TABLE `rooms` ADD COLUMN `resort_id` int(11) DEFAULT 1");
         }
+        @$conn->query("UPDATE `rooms` SET `resort_id` = 1 WHERE `resort_id` IS NULL OR `resort_id` = 0");
+    } catch (Throwable $e) {}
 
-        // 3. Ensure Resort 1: Beach Bindu Eco Resort
-        $conn->query("
-            INSERT INTO `resorts` (`id`, `name`, `description`, `location`, `image`, `discount`, `price`, `tax`)
-            VALUES (1, 'Beach Bindu Eco Resort', 'সরাসরি সাগরের মুখোমুখি প্রিমিয়াম বিচফ্রন্ট ইকো রিসোর্ট। নারিকেল কুঞ্জে ঘেরা মনোরম পরিবেশ ও আধুনিক সুযোগ-সুবিধা।', 'Saint Martin', 'resort-1.webp', 10, 3500, 0)
-            ON DUPLICATE KEY UPDATE 
-                `name` = 'Beach Bindu Eco Resort',
-                `location` = 'Saint Martin'
-        ");
-        @$conn->query("UPDATE `resorts` SET `name` = 'Beach Bindu Eco Resort', `location` = 'Saint Martin' WHERE `id` = 1");
-
-        // 4. Ensure Resort 2: Dipaloy Resort Saintmartin
-        $conn->query("
-            INSERT INTO `resorts` (`id`, `name`, `description`, `location`, `image`, `discount`, `price`, `tax`)
-            VALUES (2, 'Dipaloy Resort Saintmartin', 'সেন্টমার্টিন দ্বীপের অন্যতম জনপ্রিয় আধুনিক ও নিরিবিলি রিসোর্ট। পরিবার ও কাপলদের জন্য আরামদায়ক ও নিরাপদ আবাসন।', 'Saint Martin', 'resort-2.webp', 15, 3000, 0)
-            ON DUPLICATE KEY UPDATE 
-                `name` = 'Dipaloy Resort Saintmartin',
-                `location` = 'Saint Martin',
-                `image` = IF(`image` IS NULL OR `image` = '', 'resort-2.webp', `image`)
-        ");
-        @$conn->query("UPDATE `resorts` SET `name` = 'Dipaloy Resort Saintmartin', `location` = 'Saint Martin', `image` = 'resort-2.webp' WHERE `id` = 2");
-
-        // 5. Ensure 'resort_booking' has required modern columns
+    // 5. Ensure 'resort_booking' has required modern columns
+    try {
         $bCols = [];
-        $bcRes = $conn->query("SHOW COLUMNS FROM `resort_booking`");
+        $bcRes = @$conn->query("SHOW COLUMNS FROM `resort_booking`");
         if ($bcRes) {
             while ($c = $bcRes->fetch_assoc()) {
                 $bCols[] = $c['Field'];
@@ -103,9 +135,11 @@ function init_multi_resort_system($conn) {
             }
         }
         @$conn->query("UPDATE `resort_booking` SET `resort_id` = 1 WHERE `resort_id` IS NULL OR `resort_id` = 0");
+    } catch (Throwable $e) {}
 
-        // 6. Ensure starter rooms for Dipaloy Resort Saintmartin (resort_id = 2) if none exist
-        $dipaloy_rooms_chk = $conn->query("SELECT id FROM `rooms` WHERE `resort_id` = 2 LIMIT 1");
+    // 6. Ensure starter rooms for Dipaloy Resort Saintmartin (resort_id = 2) if none exist
+    try {
+        $dipaloy_rooms_chk = @$conn->query("SELECT id FROM `rooms` WHERE `resort_id` = 2 LIMIT 1");
         if (!$dipaloy_rooms_chk || $dipaloy_rooms_chk->num_rows === 0) {
             $starter_rooms = [
                 [
@@ -155,7 +189,7 @@ function init_multi_resort_system($conn) {
             ];
 
             foreach ($starter_rooms as $sr) {
-                $stmt = $conn->prepare("
+                $stmt = @$conn->prepare("
                     INSERT INTO `rooms` (
                         `resort_id`, `name`, `price`,
                         `max_guest`, `bed_type`, `image`, `status`, `available`,
@@ -179,14 +213,12 @@ function init_multi_resort_system($conn) {
                         $sr['size'],
                         $sr['smoking']
                     );
-                    $stmt->execute();
+                    @$stmt->execute();
                     $stmt->close();
                 }
             }
         }
-    } catch (Throwable $t) {
-        // Non-blocking fallback
-    }
+    } catch (Throwable $e) {}
 
     $done = true;
 }
