@@ -3,6 +3,10 @@
     <meta charset="UTF-8">
     <?php
 include 'config/config.php';
+require_once __DIR__ . '/config/resort_init.php';
+if (function_exists('init_multi_resort_system')) {
+    init_multi_resort_system($conn ?? ($mysqli ?? null));
+}
 ?>
 <?php
 

@@ -1,5 +1,9 @@
 <?php
 include 'config/config.php';
+require_once __DIR__ . '/config/resort_init.php';
+if (function_exists('init_multi_resort_system')) {
+    init_multi_resort_system($mysqli ?? ($conn ?? null));
+}
 
 date_default_timezone_set("Asia/Dhaka");
 $today = date("Y-m-d");
@@ -35,6 +39,15 @@ $resorts_list = [];
 foreach ($target_ids as $r_id) {
     $r_query = $mysqli->query("SELECT * FROM resorts WHERE id = $r_id LIMIT 1");
     if ($r_query && ($r_data = $r_query->fetch_assoc())) {
+        if ($r_id == 2 && ($r_data['name'] == 'Beach Bindu Resort' || $r_data['name'] == 'Beach Bindu Resort ' || empty($r_data['name']))) {
+            $r_data['name'] = 'Dipaloy Resort Saintmartin';
+            $r_data['image'] = 'resort-2.webp';
+            $r_data['discount'] = 15;
+            $r_data['price'] = 3000;
+        }
+        if ($r_id == 1 && ($r_data['name'] == 'Beach Bindu Resort' || empty($r_data['name']))) {
+            $r_data['name'] = 'Beach Bindu Eco Resort';
+        }
         // Query active rooms
         $rm_query = $mysqli->query("SELECT id, name, price, max_guest, image, bed_type, facilities FROM rooms WHERE resort_id = $r_id AND status = 1 ORDER BY price ASC");
         $rooms = [];

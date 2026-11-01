@@ -1,5 +1,9 @@
 <?php
 include 'config/config.php';
+require_once __DIR__ . '/config/resort_init.php';
+if (function_exists('init_multi_resort_system')) {
+    init_multi_resort_system($mysqli ?? ($conn ?? null));
+}
 
 date_default_timezone_set("Asia/Dhaka");
 
@@ -32,6 +36,16 @@ $resort = $resort_res ? $resort_res->fetch_assoc() : null;
 if (!$resort) {
     header("Location: resorts.php");
     exit();
+}
+
+if ($resort_id == 2 && ($resort['name'] == 'Beach Bindu Resort' || $resort['name'] == 'Beach Bindu Resort ' || empty($resort['name']))) {
+    $resort['name'] = 'Dipaloy Resort Saintmartin';
+    $resort['image'] = 'resort-2.webp';
+    $resort['discount'] = 15;
+    $resort['price'] = 3000;
+}
+if ($resort_id == 1 && ($resort['name'] == 'Beach Bindu Resort' || empty($resort['name']))) {
+    $resort['name'] = 'Beach Bindu Eco Resort';
 }
 
 if ($checkin < $today) {

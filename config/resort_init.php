@@ -56,9 +56,10 @@ function init_multi_resort_system($conn) {
             INSERT INTO `resorts` (`id`, `name`, `description`, `location`, `image`, `discount`, `price`, `tax`)
             VALUES (1, 'Beach Bindu Eco Resort', 'সরাসরি সাগরের মুখোমুখি প্রিমিয়াম বিচফ্রন্ট ইকো রিসোর্ট। নারিকেল কুঞ্জে ঘেরা মনোরম পরিবেশ ও আধুনিক সুযোগ-সুবিধা।', 'Saint Martin', 'resort-1.webp', 10, 3500, 0)
             ON DUPLICATE KEY UPDATE 
-                `name` = IF(`name` LIKE '%Beach Bindu%' OR `name` = '', 'Beach Bindu Eco Resort', `name`),
+                `name` = 'Beach Bindu Eco Resort',
                 `location` = 'Saint Martin'
         ");
+        @$conn->query("UPDATE `resorts` SET `name` = 'Beach Bindu Eco Resort', `location` = 'Saint Martin' WHERE `id` = 1");
 
         // 4. Ensure Resort 2: Dipaloy Resort Saintmartin
         $conn->query("
@@ -69,6 +70,7 @@ function init_multi_resort_system($conn) {
                 `location` = 'Saint Martin',
                 `image` = IF(`image` IS NULL OR `image` = '', 'resort-2.webp', `image`)
         ");
+        @$conn->query("UPDATE `resorts` SET `name` = 'Dipaloy Resort Saintmartin', `location` = 'Saint Martin', `image` = 'resort-2.webp' WHERE `id` = 2");
 
         // 5. Ensure 'resort_booking' has required modern columns
         $bCols = [];
