@@ -289,7 +289,7 @@ include 'head.php';
                         </h3>
                         <p class="section-subtitle">নারিকেল জিঞ্জিরা — বাংলাদেশের একমাত্র প্রবাল দ্বীপের অপূর্ব সৌন্দর্য</p>
                     </div>
-                    <a href="resorts.php" class="view-all-link">
+                    <a href="resort-list.php" class="view-all-link">
                         <span>সব রিসোর্ট দেখুন</span>
                         <i class="fa-solid fa-arrow-right"></i>
                     </a>
@@ -329,7 +329,7 @@ include 'head.php';
                             </div>
                         </div>
 
-                        <a href="resorts.php" class="dest-cta-btn">
+                        <a href="resort-list.php" class="dest-cta-btn">
                             <span>সেন্টমার্টিন রিসোর্ট সমূহ দেখুন</span>
                             <i class="fa-solid fa-arrow-right"></i>
                         </a>
@@ -374,7 +374,7 @@ include 'head.php';
                     </div>
                 </div>
 
-                <form action="resorts.php" method="GET">
+                <form action="resort-list.php" method="GET">
 
                     <!-- DESTINATION: SAINT MARTIN -->
                     <div class="field">

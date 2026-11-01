@@ -56,7 +56,7 @@ include 'head.php';
         </div>
 
         <!-- RESORT FORM -->
-        <form class="search-form" id="resortForm" action="resorts.php" method="GET">
+        <form class="search-form" id="resortForm" action="resort-list.php" method="GET">
             <div class="search-fields">
                 <div class="search-field">
                     <label><i class="fas fa-map-marker-alt"></i> গন্তব্য সিলেক্ট করুন</label>

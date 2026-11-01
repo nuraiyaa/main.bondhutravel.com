@@ -1511,9 +1511,9 @@ include 'head.php';
                             <div class="rates-transparency-pill">
                                 <span>Base: <strong>Tk <?= number_format($room['price']) ?></strong></span>
                                 <span>•</span>
-                                <span>Weekday: <strong>Tk <?= $room['weekday_price'] ? number_format($room['weekday_price']) : number_format($room['price']) ?></strong></span>
+                                <span>Weekday: <strong>Tk <?= !empty($room['weekday_price']) ? number_format($room['weekday_price']) : number_format($room['price']) ?></strong></span>
                                 <span>•</span>
-                                <span>Weekend: <strong>Tk <?= $room['weekend_price'] ? number_format($room['weekend_price']) : number_format($room['price']) ?></strong></span>
+                                <span>Weekend: <strong>Tk <?= !empty($room['weekend_price']) ? number_format($room['weekend_price']) : number_format($room['price']) ?></strong></span>
                             </div>
                         </div>
 
