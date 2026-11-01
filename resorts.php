@@ -5,6 +5,12 @@ if (function_exists('init_multi_resort_system')) {
     init_multi_resort_system($mysqli ?? ($conn ?? null));
 }
 
+if (isset($_GET['start_date']) || isset($_GET['checkin'])) {
+    $qs = $_SERVER['QUERY_STRING'] ?? '';
+    header("Location: resort-list.php" . ($qs ? '?' . $qs : ''));
+    exit();
+}
+
 date_default_timezone_set("Asia/Dhaka");
 $today = date("Y-m-d");
 $tomorrow = date("Y-m-d", strtotime("+1 day"));

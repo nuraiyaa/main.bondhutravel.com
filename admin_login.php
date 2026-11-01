@@ -137,6 +137,10 @@ body{
     background:linear-gradient(135deg,#16a34a,#15803d);
 }
 
+.dipaloy{
+    background:linear-gradient(135deg,#0284c7,#0369a1);
+}
+
 /* TEXT */
 
 .category-card h2{
@@ -268,20 +272,46 @@ body{
 
         </a>
 
-        <!-- RESORT -->
+        <!-- BEACH BINDU ECO RESORT -->
 
         <a href="admin/resort/login.php"
         class="category-card">
 
             <div class="card-icon resort">
+                <i class="fa-solid fa-umbrella-beach"></i>
+            </div>
+
+            <h2>Beach Bindu</h2>
+
+            <p>
+                Manage Beach Bindu Eco Resort rooms, bookings,
+                customers and resort operations.
+            </p>
+
+            <div class="enter-btn">
+
+                Enter Panel
+
+                <i class="fa-solid fa-arrow-right"></i>
+
+            </div>
+
+        </a>
+
+        <!-- DIPALOY RESORT SAINTMARTIN -->
+
+        <a href="admin/dipaloy/login.php"
+        class="category-card">
+
+            <div class="card-icon dipaloy">
                 <i class="fa-solid fa-hotel"></i>
             </div>
 
-            <h2>Resort</h2>
+            <h2>Dipaloy Resort</h2>
 
             <p>
-                Manage resort rooms, bookings,
-                customers and resort operations.
+                Manage Dipaloy Resort Saintmartin rooms, bookings,
+                guest services and operations.
             </p>
 
             <div class="enter-btn">
