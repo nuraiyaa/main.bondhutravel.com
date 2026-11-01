@@ -25,15 +25,15 @@ $offset = ($page - 1) * $limit;
 
 $search = trim($_GET['search'] ?? '');
 
-$where = '';
+$where = "WHERE (resort_id = 1 OR resort_id IS NULL OR resort_id = 0)";
 
 if(!empty($search)){
 
     $search = $conn->real_escape_string($search);
 
     $where = "
-    WHERE name LIKE '%$search%'
-    OR phone LIKE '%$search%'
+    WHERE (resort_id = 1 OR resort_id IS NULL OR resort_id = 0) AND (name LIKE '%$search%'
+    OR phone LIKE '%$search%')
     ";
 }
 

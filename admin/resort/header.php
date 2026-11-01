@@ -13,7 +13,7 @@ if(!isset($_SESSION['admin_id'])){
             <i class="fa-solid fa-bars"></i>
         </button>
 
-        <h2>Bondhu Travel</h2>
+        <h2>Beach Bindu Eco Resort</h2>
 
     </div>
 

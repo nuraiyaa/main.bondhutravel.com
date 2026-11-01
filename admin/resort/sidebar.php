@@ -11,7 +11,7 @@ $current_page = basename($_SERVER['PHP_SELF']);
 
         <div class="logo">
             <i class="fa-solid fa-umbrella-beach"></i>
-            <span>Bondhu Admin</span>
+            <span>Beach Bindu</span>
         </div>
 
         <button class="sidebar-close-btn" id="sidebarCloseBtn" type="button" aria-label="Close Sidebar">

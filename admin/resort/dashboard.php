@@ -34,17 +34,18 @@ if (isset($_GET['reject'])) {
 |--------------------------------------------------------------------------
 */
 $filter = $_GET['filter'] ?? 'all';
-$where = "";
+$conds = ["(resort_id = 1 OR resort_id IS NULL OR resort_id = 0)"];
 
 if ($filter == 'today') {
-    $where = "WHERE DATE(created_at) = CURDATE()";
+    $conds[] = "DATE(created_at) = CURDATE()";
 } elseif ($filter == 'week') {
-    $where = "WHERE YEARWEEK(created_at, 1) = YEARWEEK(CURDATE(), 1)";
+    $conds[] = "YEARWEEK(created_at, 1) = YEARWEEK(CURDATE(), 1)";
 } elseif ($filter == 'month') {
-    $where = "WHERE MONTH(created_at) = MONTH(CURDATE()) AND YEAR(created_at) = YEAR(CURDATE())";
+    $conds[] = "MONTH(created_at) = MONTH(CURDATE()) AND YEAR(created_at) = YEAR(CURDATE())";
 } elseif ($filter == 'year') {
-    $where = "WHERE YEAR(created_at) = YEAR(CURDATE())";
+    $conds[] = "YEAR(created_at) = YEAR(CURDATE())";
 }
+$where = "WHERE " . implode(" AND ", $conds);
 
 /*
 |--------------------------------------------------------------------------
@@ -113,7 +114,7 @@ $totalDue       = (float)($finData['due_amount'] ?? 0);
 $totalRefunded  = (float)($finData['refunded_amount'] ?? 0);
 
 // Total active rooms count
-$totalRoomsCount = (int)($conn->query("SELECT COUNT(*) as total FROM rooms WHERE status = 1")->fetch_assoc()['total'] ?? 12);
+$totalRoomsCount = (int)($conn->query("SELECT COUNT(*) as total FROM rooms WHERE status = 1 AND (resort_id = 1 OR resort_id IS NULL OR resort_id = 0)")->fetch_assoc()['total'] ?? 12);
 
 // Today's occupancy count
 $occupiedTodayCount = (int)($conn->query("
@@ -121,6 +122,7 @@ $occupiedTodayCount = (int)($conn->query("
     FROM resort_booking_rooms rbr 
     INNER JOIN resort_booking rb ON rb.id = rbr.booking_id 
     WHERE rb.status = 'confirmed' 
+    AND (rb.resort_id = 1 OR rb.resort_id IS NULL OR rb.resort_id = 0)
     AND CURDATE() >= rb.checkin 
     AND CURDATE() < rb.checkout
 ")->fetch_assoc()['total'] ?? 0);
@@ -137,7 +139,7 @@ $todayCheckins = $conn->query("
     FROM resort_booking rb 
     LEFT JOIN resort_booking_rooms rbr ON rb.id = rbr.booking_id 
     LEFT JOIN rooms r ON rbr.room_id = r.id 
-    WHERE rb.checkin = CURDATE() AND rb.status != 'cancelled' 
+    WHERE rb.checkin = CURDATE() AND rb.status != 'cancelled' AND (rb.resort_id = 1 OR rb.resort_id IS NULL OR rb.resort_id = 0)
     GROUP BY rb.id 
     ORDER BY rb.id DESC
 ");
@@ -147,7 +149,7 @@ $todayCheckouts = $conn->query("
     FROM resort_booking rb 
     LEFT JOIN resort_booking_rooms rbr ON rb.id = rbr.booking_id 
     LEFT JOIN rooms r ON rbr.room_id = r.id 
-    WHERE rb.checkout = CURDATE() AND rb.status != 'cancelled' 
+    WHERE rb.checkout = CURDATE() AND rb.status != 'cancelled' AND (rb.resort_id = 1 OR rb.resort_id IS NULL OR rb.resort_id = 0)
     GROUP BY rb.id 
     ORDER BY rb.id DESC
 ");
@@ -171,7 +173,7 @@ for ($i = 6; $i >= 0; $i--) {
             COUNT(*) as bookings_count,
             COALESCE(SUM(CASE WHEN status = 'confirmed' THEN total ELSE 0 END), 0) as daily_revenue
         FROM resort_booking
-        WHERE DATE(created_at) = '$date'
+        WHERE DATE(created_at) = '$date' AND (resort_id = 1 OR resort_id IS NULL OR resort_id = 0)
     ")->fetch_assoc();
 
     $chartRevenue[] = (float)$dayData['daily_revenue'];
@@ -195,7 +197,7 @@ $roomsLiveRes = $conn->query("
         AND CURDATE() < rb.checkout
     ) as is_occupied_today
     FROM rooms r 
-    WHERE r.status = 1
+    WHERE r.status = 1 AND (r.resort_id = 1 OR r.resort_id IS NULL OR r.resort_id = 0)
     ORDER BY r.id ASC
     LIMIT 12
 ");
@@ -205,12 +207,13 @@ $roomsLiveRes = $conn->query("
 | RECENT BOOKINGS (JOINED WITH ROOMS)
 |--------------------------------------------------------------------------
 */
+$recentWhere = str_replace('resort_id', 'rb.resort_id', $where);
 $recentQuery = "
     SELECT rb.*, GROUP_CONCAT(r.name SEPARATOR ', ') as room_names 
     FROM resort_booking rb 
     LEFT JOIN resort_booking_rooms rbr ON rb.id = rbr.booking_id 
     LEFT JOIN rooms r ON rbr.room_id = r.id 
-    $where
+    $recentWhere
     GROUP BY rb.id 
     ORDER BY rb.id DESC 
     LIMIT 15

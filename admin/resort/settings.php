@@ -112,7 +112,7 @@ $active_tab = $_GET['tab'] ?? 'resorts';
 $review_images = $conn->query("SELECT * FROM review_images ORDER BY id DESC");
 
 // Fetch Resorts
-$resorts = $conn->query("SELECT * FROM resorts ORDER BY id ASC");
+$resorts = $conn->query("SELECT * FROM resorts WHERE id = 1 ORDER BY id ASC");
 
 ?>
 <!DOCTYPE html>

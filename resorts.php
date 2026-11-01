@@ -5,9 +5,78 @@ date_default_timezone_set("Asia/Dhaka");
 $today = date("Y-m-d");
 $tomorrow = date("Y-m-d", strtotime("+1 day"));
 
-// Fetch Resorts data for Saint Martin
-$resorts = $mysqli->query("SELECT * FROM resorts ORDER BY id DESC");
-$total_resorts = $resorts ? $resorts->num_rows : 0;
+function normalize_resort_date($raw, $default) {
+    if (empty($raw)) return $default;
+    $time = strtotime(trim(urldecode($raw)));
+    if ($time === false || $time <= 0) return $default;
+    return date("Y-m-d", $time);
+}
+
+$checkin = normalize_resort_date($_GET['start_date'] ?? ($_GET['checkin'] ?? ''), $today);
+$checkout = normalize_resort_date($_GET['end_date'] ?? ($_GET['checkout'] ?? ''), $tomorrow);
+
+if ($checkin < $today) {
+    $checkin = $today;
+}
+if ($checkout <= $checkin) {
+    $checkout = date("Y-m-d", strtotime($checkin . " +1 day"));
+}
+
+$diff_nights = (strtotime($checkout) - strtotime($checkin)) / 86400;
+$total_nights = max(1, (int)round($diff_nights));
+
+$selected_resort_id = isset($_GET['resort_id']) ? (int)$_GET['resort_id'] : 0;
+$destination = isset($_GET['destination']) ? trim($_GET['destination']) : 'Saint Martin';
+
+// Targeted resorts: 1 = Beach Bindu Eco Resort, 2 = Dipaloy Resort Saintmartin
+$target_ids = ($selected_resort_id > 0) ? [$selected_resort_id] : [1, 2];
+$resorts_list = [];
+
+foreach ($target_ids as $r_id) {
+    $r_query = $mysqli->query("SELECT * FROM resorts WHERE id = $r_id LIMIT 1");
+    if ($r_query && ($r_data = $r_query->fetch_assoc())) {
+        // Query active rooms
+        $rm_query = $mysqli->query("SELECT id, name, price, max_guest, image, bed_type, facilities FROM rooms WHERE resort_id = $r_id AND status = 1 ORDER BY price ASC");
+        $rooms = [];
+        $min_price = PHP_INT_MAX;
+        if ($rm_query) {
+            while ($rm = $rm_query->fetch_assoc()) {
+                $rooms[$rm['id']] = $rm;
+                if ((int)$rm['price'] < $min_price) {
+                    $min_price = (int)$rm['price'];
+                }
+            }
+        }
+        if ($min_price === PHP_INT_MAX) {
+            $min_price = (int)($r_data['price'] ?? 3000);
+        }
+
+        // Query booked rooms during selected dates
+        $booked_q = "
+            SELECT DISTINCT rbr.room_id
+            FROM resort_booking_rooms rbr
+            INNER JOIN resort_booking rb ON rb.id = rbr.booking_id
+            INNER JOIN rooms rm ON rm.id = rbr.room_id
+            WHERE rm.resort_id = $r_id
+              AND rb.status = 'confirmed'
+              AND ('$checkin' < rb.checkout AND '$checkout' > rb.checkin)
+        ";
+        $booked_res = $mysqli->query($booked_q);
+        $booked_count = $booked_res ? $booked_res->num_rows : 0;
+        $total_rooms = count($rooms);
+        $available_rooms = max(0, $total_rooms - $booked_count);
+
+        $resorts_list[$r_id] = [
+            'info' => $r_data,
+            'total_rooms' => $total_rooms,
+            'available_rooms' => $available_rooms,
+            'booked_rooms' => $booked_count,
+            'min_price' => $min_price,
+            'rooms' => $rooms
+        ];
+    }
+}
+$total_resorts = count($resorts_list);
 ?>
 
 <!DOCTYPE html>
@@ -15,7 +84,7 @@ $total_resorts = $resorts ? $resorts->num_rows : 0;
 <?php
 $page_title = "Best Resort in Saint Martin | Bondhu Travel";
 $page_description = "Discover the best beach resorts in Saint Martin with affordable booking and premium stay experience.";
-$page_keywords = "best resort in saint martin, saint martin resort booking, beach bindu resort";
+$page_keywords = "best resort in saint martin, saint martin resort booking, beach bindu resort, dipaloy resort saintmartin";
 include 'head.php';
 ?>
 
@@ -36,7 +105,7 @@ include 'head.php';
     <div class="container promo-banner-container">
         <div class="promo-banner">
             <div class="promo-left">
-                <span class="promo-sub">🌊 এই মৌসুমে এক্সক্লুসিভ অফার</span>
+                <span class="promo-sub"><i class="fa-solid fa-water"></i> এই মৌসুমে এক্সক্লুসিভ অফার</span>
                 <h2 class="promo-title">সেন্টমার্টিন প্রবাল দ্বীপে</h2>
             </div>
 
@@ -55,6 +124,17 @@ include 'head.php';
         <!-- LEFT CONTENT AREA -->
         <div class="left-content">
 
+            <!-- SEARCH SUMMARY BAR -->
+            <div class="search-summary-bar">
+                <div class="ss-left">
+                    <span class="ss-pill"><i class="fa-solid fa-location-dot"></i> সেন্টমার্টিন দ্বীপ</span>
+                    <span class="ss-pill"><i class="fa-solid fa-calendar-days"></i> <?= date("d M, Y", strtotime($checkin)) ?> — <?= date("d M, Y", strtotime($checkout)) ?> (<?= $total_nights ?> রাত)</span>
+                </div>
+                <div class="ss-right">
+                    <span class="ss-count"><i class="fa-solid fa-hotel"></i> <?= $total_resorts ?>টি রিসোর্ট পাওয়া গেছে</span>
+                </div>
+            </div>
+
             <!-- SPECIAL OFFERS HEADER -->
             <div class="section-header">
                 <div class="title-left">
@@ -62,7 +142,7 @@ include 'head.php';
                         সেন্টমার্টিন স্পেশাল রিসোর্ট অফার
                         <span class="badge-count"><?= $total_resorts ?>টি রিসোর্ট উপলব্ধ</span>
                     </h3>
-                    <p class="section-subtitle">সরাসরি সাগরের মুখোমুখি প্রিমিয়াম কটেজ ও বিচ লাউঞ্জ</p>
+                    <p class="section-subtitle">সরাসরি সাগরের মুখোমুখি প্রিমিয়াম কটেজ ও আধুনিক সুযোগ-সুবিধা</p>
                 </div>
 
                 <div class="nav-btns">
@@ -79,21 +159,26 @@ include 'head.php';
             <div class="swiper resortSwiper">
                 <div class="swiper-wrapper">
                     <?php 
-                    if($resorts && $resorts->num_rows > 0):
-                        $resorts->data_seek(0);
-                        while($row = $resorts->fetch_assoc()): 
-                            $img_file = !empty($row['image']) && file_exists('assets/images/resort/' . $row['image'])
-                                ? 'assets/images/resort/' . $row['image']
-                                : 'assets/images/beach-bindu/1.jpeg';
+                    foreach($resorts_list as $r_id => $r_item):
+                        $row = $r_item['info'];
+                        $img_file = !empty($row['image']) && file_exists('assets/images/resort/' . $row['image'])
+                            ? 'assets/images/resort/' . $row['image']
+                            : ($r_id == 2 ? 'assets/images/resort/resort-2.webp' : 'assets/images/beach-bindu/1.jpeg');
+                        $target_url = "resort-details.php?id={$r_id}&start_date=" . urlencode($checkin) . "&end_date=" . urlencode($checkout);
                     ?>
                     <div class="swiper-slide">
-                        <a href="resort-details.php?id=<?= $row['id'] ?>" class="resort-card-link">
+                        <a href="<?= $target_url ?>" class="resort-card-link">
                             <div class="resort-card">
                                 <img src="<?= $img_file ?>" alt="<?= htmlspecialchars($row['name']) ?>" loading="lazy" decoding="async">
                                 
                                 <?php if(!empty($row['discount']) && $row['discount'] > 0): ?>
                                     <span class="discount-badge"><?= $row['discount'] ?>% ছাড়</span>
                                 <?php endif; ?>
+
+                                <span class="avail-float-badge <?= $r_item['available_rooms'] > 0 ? 'in-stock' : 'sold-out' ?>">
+                                    <i class="fa-solid fa-bed"></i> 
+                                    <?= $r_item['available_rooms'] > 0 ? $r_item['available_rooms'] . 'টি রুম খালি' : 'সব রুম বুকড' ?>
+                                </span>
 
                                 <div class="resort-card-scrim"></div>
 
@@ -105,17 +190,81 @@ include 'head.php';
                                             <i class="fa-solid fa-location-dot"></i>
                                             <span>Saint Martin</span>
                                         </div>
-                                        <span class="view-btn-pill">বিস্তারিত <i class="fa-solid fa-arrow-right"></i></span>
+                                        <div class="price-start-pill">
+                                            <span>৳<?= number_format($r_item['min_price']) ?> / রাত</span>
+                                        </div>
+                                        <span class="view-btn-pill">বিস্তারিত ও রুম <i class="fa-solid fa-arrow-right"></i></span>
                                     </div>
                                 </div>
                             </div>
                         </a>
                     </div>
-                    <?php 
-                        endwhile; 
-                    endif;
-                    ?>
+                    <?php endforeach; ?>
                 </div>
+            </div>
+
+            <!-- DETAILED RESORT SHOWCASE CARDS -->
+            <div class="resorts-showcase-grid">
+                <?php foreach($resorts_list as $r_id => $r_item): 
+                    $row = $r_item['info'];
+                    $img_file = !empty($row['image']) && file_exists('assets/images/resort/' . $row['image'])
+                        ? 'assets/images/resort/' . $row['image']
+                        : ($r_id == 2 ? 'assets/images/resort/resort-2.webp' : 'assets/images/beach-bindu/1.jpeg');
+                    $target_url = "resort-details.php?id={$r_id}&start_date=" . urlencode($checkin) . "&end_date=" . urlencode($checkout);
+                ?>
+                <div class="resort-detailed-card">
+                    <div class="rd-media">
+                        <img src="<?= $img_file ?>" alt="<?= htmlspecialchars($row['name']) ?>" loading="lazy">
+                        <span class="rd-tag"><?= $r_id == 1 ? 'বিচফ্রন্ট ইকো রিসোর্ট' : 'জনপ্রিয় আধুনিক রিসোর্ট' ?></span>
+                        <?php if(!empty($row['discount']) && $row['discount'] > 0): ?>
+                            <span class="rd-discount"><?= $row['discount'] ?>% ছাড়</span>
+                        <?php endif; ?>
+                    </div>
+                    <div class="rd-body">
+                        <div class="rd-header">
+                            <div>
+                                <h4 class="rd-title"><?= htmlspecialchars($row['name']) ?></h4>
+                                <div class="rd-loc">
+                                    <i class="fa-solid fa-location-dot"></i> সেন্টমার্টিন দ্বীপ, বাংলাদেশ
+                                </div>
+                            </div>
+                            <div class="rd-avail-box <?= $r_item['available_rooms'] > 0 ? 'avail-yes' : 'avail-no' ?>">
+                                <i class="fa-solid fa-door-open"></i>
+                                <span><?= $r_item['available_rooms'] > 0 ? $r_item['available_rooms'] . 'টি রুম খালি' : 'রুম খালি নেই' ?></span>
+                            </div>
+                        </div>
+
+                        <p class="rd-desc">
+                            <?= !empty($row['description']) ? htmlspecialchars($row['description']) : 'সেন্টমার্টিন দ্বীপে মনোরম পরিবেশে অবকাশ যাপনের জন্য সেরা রিসোর্ট।' ?>
+                        </p>
+
+                        <div class="rd-features">
+                            <?php if($r_id == 1): ?>
+                                <span><i class="fa-solid fa-umbrella-beach text-teal"></i> ১০০% বিচ ভিউ</span>
+                                <span><i class="fa-solid fa-bolt text-teal"></i> ২৪/৭ বিদ্যুৎ</span>
+                                <span><i class="fa-solid fa-utensils text-teal"></i> সি-ফুড ক্যাফে</span>
+                                <span><i class="fa-solid fa-shield-halved text-teal"></i> ফ্যামিলি সেফ</span>
+                            <?php else: ?>
+                                <span><i class="fa-solid fa-mountain-sun text-teal"></i> নিরিবিলি পরিবেশ</span>
+                                <span><i class="fa-solid fa-solar-panel text-teal"></i> সৌর বিদ্যুৎ ও জেনারেটর</span>
+                                <span><i class="fa-solid fa-bath text-teal"></i> এটাচড বাথরুম</span>
+                                <span><i class="fa-solid fa-users text-teal"></i> কাপল ও ফ্যামিলি ফ্রেন্ডলি</span>
+                            <?php endif; ?>
+                        </div>
+
+                        <div class="rd-footer">
+                            <div class="rd-price-wrap">
+                                <span class="rd-price-sub">শুরু হচ্ছে মাত্র</span>
+                                <div class="rd-price">৳<?= number_format($r_item['min_price']) ?> <small>/ রাত</small></div>
+                            </div>
+                            <a href="<?= $target_url ?>" class="rd-book-btn">
+                                <span>রুম নির্বাচন করুন</span>
+                                <i class="fa-solid fa-arrow-right"></i>
+                            </a>
+                        </div>
+                    </div>
+                </div>
+                <?php endforeach; ?>
             </div>
 
             <!-- FEATURED DESTINATION: SAINT MARTIN ISLAND -->
@@ -127,8 +276,8 @@ include 'head.php';
                         </h3>
                         <p class="section-subtitle">নারিকেল জিঞ্জিরা — বাংলাদেশের একমাত্র প্রবাল দ্বীপের অপূর্ব সৌন্দর্য</p>
                     </div>
-                    <a href="resort-details.php?destination=Saint+Martin" class="view-all-link">
-                        <span>সব রুম দেখুন</span>
+                    <a href="resorts.php" class="view-all-link">
+                        <span>সব রিসোর্ট দেখুন</span>
                         <i class="fa-solid fa-arrow-right"></i>
                     </a>
                 </div>
@@ -167,7 +316,7 @@ include 'head.php';
                             </div>
                         </div>
 
-                        <a href="resort-details.php?destination=Saint+Martin" class="dest-cta-btn">
+                        <a href="resorts.php" class="dest-cta-btn">
                             <span>সেন্টমার্টিন রিসোর্ট সমূহ দেখুন</span>
                             <i class="fa-solid fa-arrow-right"></i>
                         </a>
@@ -212,10 +361,9 @@ include 'head.php';
                     </div>
                 </div>
 
-                <form action="resort-details.php" method="GET">
-                    <input type="hidden" name="id" value="1">
+                <form action="resorts.php" method="GET">
 
-                    <!-- DESTINATION: ONLY ONE OPTION (SAINT MARTIN) -->
+                    <!-- DESTINATION: SAINT MARTIN -->
                     <div class="field">
                         <label for="destinationSelect"><i class="fa-solid fa-location-dot"></i> গন্তব্য (Destination)</label>
                         <div class="input-box select-wrapper">
@@ -226,11 +374,24 @@ include 'head.php';
                         </div>
                     </div>
 
+                    <!-- RESORT SELECTION -->
+                    <div class="field">
+                        <label for="resortSelect"><i class="fa-solid fa-hotel"></i> রিসোর্ট নির্বাচন করুন</label>
+                        <div class="input-box select-wrapper">
+                            <select name="resort_id" id="resortSelect" class="form-select">
+                                <option value="0" <?= $selected_resort_id === 0 ? 'selected' : '' ?>>সকল রিসোর্ট (All Resorts)</option>
+                                <option value="1" <?= $selected_resort_id === 1 ? 'selected' : '' ?>>Beach Bindu Eco Resort</option>
+                                <option value="2" <?= $selected_resort_id === 2 ? 'selected' : '' ?>>Dipaloy Resort Saintmartin</option>
+                            </select>
+                            <i class="fa-solid fa-chevron-down"></i>
+                        </div>
+                    </div>
+
                     <!-- CHECK-IN DATE -->
                     <div class="field">
                         <label for="checkin"><i class="fa-solid fa-calendar-check"></i> চেক-ইন তারিখ (Check-in)</label>
                         <div class="input-box">
-                            <input type="text" id="checkin" name="start_date" readonly placeholder="তারিখ সিলেক্ট করুন">
+                            <input type="text" id="checkin" name="start_date" value="<?= htmlspecialchars($checkin) ?>" readonly placeholder="তারিখ সিলেক্ট করুন">
                             <i class="fa-regular fa-calendar-days"></i>
                         </div>
                     </div>
@@ -239,7 +400,7 @@ include 'head.php';
                     <div class="field">
                         <label for="checkout"><i class="fa-solid fa-calendar-xmark"></i> চেক-আউট তারিখ (Check-out)</label>
                         <div class="input-box">
-                            <input type="text" id="checkout" name="end_date" readonly placeholder="তারিখ সিলেক্ট করুন">
+                            <input type="text" id="checkout" name="end_date" value="<?= htmlspecialchars($checkout) ?>" readonly placeholder="তারিখ সিলেক্ট করুন">
                             <i class="fa-regular fa-calendar-days"></i>
                         </div>
                     </div>
@@ -610,6 +771,266 @@ body {
 
 .resort-card:hover .view-btn-pill {
     background: #0284c7;
+}
+
+/* Floating Availability & Price Pills in Swiper */
+.avail-float-badge {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    z-index: 2;
+    padding: 5px 12px;
+    border-radius: 30px;
+    font-size: 11.5px;
+    font-weight: 700;
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+.avail-float-badge.in-stock {
+    background: #0284c7;
+    color: #ffffff;
+}
+.avail-float-badge.sold-out {
+    background: #ef4444;
+    color: #ffffff;
+}
+.price-start-pill {
+    font-size: 12px;
+    font-weight: 700;
+    color: #38bdf8;
+    background: rgba(15, 23, 42, 0.7);
+    padding: 3px 10px;
+    border-radius: 12px;
+    border: 1px solid rgba(56, 189, 248, 0.3);
+}
+
+/* Search Summary Bar */
+.search-summary-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 12px 20px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 16px;
+    margin-bottom: 24px;
+    backdrop-filter: blur(10px);
+}
+.ss-left {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+.ss-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(2, 132, 199, 0.2);
+    border: 1px solid rgba(56, 189, 248, 0.3);
+    color: #e0f2fe;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 6px 14px;
+    border-radius: 20px;
+}
+.ss-pill i {
+    color: #38bdf8;
+}
+.ss-count {
+    font-size: 13px;
+    font-weight: 700;
+    color: #10b981;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+/* Detailed Resort Showcase Grid */
+.resorts-showcase-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    margin-top: 10px;
+    margin-bottom: 35px;
+}
+.resort-detailed-card {
+    display: grid;
+    grid-template-columns: 320px 1fr;
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 24px;
+    overflow: hidden;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+    transition: all 0.35s ease;
+}
+.resort-detailed-card:hover {
+    border-color: rgba(56, 189, 248, 0.5);
+    transform: translateY(-4px);
+    box-shadow: 0 20px 50px rgba(2, 132, 199, 0.25);
+}
+.rd-media {
+    position: relative;
+    min-height: 220px;
+}
+.rd-media img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+.rd-tag {
+    position: absolute;
+    top: 14px;
+    left: 14px;
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid rgba(56, 189, 248, 0.4);
+    color: #38bdf8;
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 4px 12px;
+    border-radius: 20px;
+    backdrop-filter: blur(8px);
+}
+.rd-discount {
+    position: absolute;
+    bottom: 14px;
+    left: 14px;
+    background: #16a34a;
+    color: #ffffff;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 20px;
+}
+.rd-body {
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+}
+.rd-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 16px;
+    margin-bottom: 12px;
+}
+.rd-title {
+    font-size: 22px;
+    font-weight: 800;
+    color: #ffffff;
+    margin: 0 0 6px;
+}
+.rd-loc {
+    font-size: 13px;
+    color: #94a3b8;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.rd-loc i {
+    color: #38bdf8;
+}
+.rd-avail-box {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 14px;
+    border-radius: 20px;
+    font-size: 12.5px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+.rd-avail-box.avail-yes {
+    background: rgba(16, 185, 129, 0.15);
+    border: 1px solid rgba(16, 185, 129, 0.4);
+    color: #34d399;
+}
+.rd-avail-box.avail-no {
+    background: rgba(239, 68, 68, 0.15);
+    border: 1px solid rgba(239, 68, 68, 0.4);
+    color: #f87171;
+}
+.rd-desc {
+    font-size: 14px;
+    color: #cbd5e1;
+    line-height: 1.6;
+    margin: 0 0 16px;
+}
+.rd-features {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 20px;
+}
+.rd-features span {
+    font-size: 12px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: #e2e8f0;
+    padding: 5px 12px;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.rd-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    padding-top: 16px;
+}
+.rd-price-wrap {
+    display: flex;
+    flex-direction: column;
+}
+.rd-price-sub {
+    font-size: 11.5px;
+    color: #94a3b8;
+}
+.rd-price {
+    font-size: 24px;
+    font-weight: 800;
+    color: #38bdf8;
+}
+.rd-price small {
+    font-size: 12px;
+    color: #94a3b8;
+    font-weight: 500;
+}
+.rd-book-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
+    color: #ffffff;
+    padding: 10px 22px;
+    border-radius: 14px;
+    font-size: 14px;
+    font-weight: 700;
+    text-decoration: none;
+    box-shadow: 0 6px 18px rgba(2, 132, 199, 0.35);
+    transition: all 0.3s ease;
+}
+.rd-book-btn:hover {
+    background: linear-gradient(135deg, #0369a1 0%, #0284c7 100%);
+    transform: translateY(-2px);
+    box-shadow: 0 10px 24px rgba(2, 132, 199, 0.45);
+    color: #ffffff;
+}
+
+@media (max-width: 900px) {
+    .resort-detailed-card {
+        grid-template-columns: 1fr;
+    }
+    .rd-media {
+        height: 220px;
+    }
 }
 
 /* Featured Destination: Saint Martin Card */
@@ -1241,19 +1662,22 @@ document.addEventListener("DOMContentLoaded", function() {
         const checkoutInput = document.getElementById("checkout");
 
         if (checkinInput && checkoutInput) {
+            const initialCheckin = "<?= $checkin ?>";
+            const initialCheckout = "<?= $checkout ?>";
+
             let checkoutPicker = flatpickr(checkoutInput, {
                 dateFormat: "Y-m-d",
                 altInput: true,
                 altFormat: "d M, Y",
-                defaultDate: new Date().fp_incr(1),
-                minDate: new Date().fp_incr(1)
+                defaultDate: initialCheckout,
+                minDate: initialCheckout
             });
 
             flatpickr(checkinInput, {
                 dateFormat: "Y-m-d",
                 altInput: true,
                 altFormat: "d M, Y",
-                defaultDate: "today",
+                defaultDate: initialCheckin,
                 minDate: "today",
                 onChange: function(selectedDates) {
                     if (selectedDates[0]) {

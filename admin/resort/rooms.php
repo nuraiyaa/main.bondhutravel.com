@@ -354,7 +354,7 @@ if (isset($_GET['delete_gallery_media'])) {
 | FETCH ROOMS & AGGREGATE METRICS
 |--------------------------------------------------------------------------
 */
-$rooms_query = "SELECT r.*, res.name as resort_name FROM rooms r LEFT JOIN resorts res ON r.resort_id = res.id ORDER BY r.id ASC";
+$rooms_query = "SELECT r.*, res.name as resort_name FROM rooms r LEFT JOIN resorts res ON r.resort_id = res.id WHERE (r.resort_id = 1 OR r.resort_id IS NULL OR r.resort_id = 0) ORDER BY r.id ASC";
 $rooms_result = $conn->query($rooms_query);
 
 $rooms_list = [];

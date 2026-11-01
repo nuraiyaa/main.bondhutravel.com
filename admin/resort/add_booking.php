@@ -78,7 +78,7 @@ function get_admin_room_thumb($room_id, $image_field) {
 $rooms_res = $conn->query("
     SELECT id, resort_id, name, price, weekday_price, weekend_price, max_guest, bed_type, image, status 
     FROM rooms 
-    WHERE status = 1 
+    WHERE status = 1 AND (resort_id = 1 OR resort_id IS NULL OR resort_id = 0)
     ORDER BY id ASC
 ");
 $active_rooms = [];
@@ -157,11 +157,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['create_booking']) ||
             // Safe INSERT into resort_booking
             $insert_sql = "
                 INSERT INTO resort_booking (
-                    booking_id, name, phone, guests, checkin, checkout, rooms,
+                    resort_id, booking_id, name, phone, guests, checkin, checkout, rooms,
                     subtotal, resort_discount, coupon_code, coupon_discount, tax_amount,
                     total, status, advance, due, discount, payment_method, note, confirmed_by
                 ) VALUES (
-                    '$booking_id_val', '$name', '$phone', '$guests', '$checkin', '$checkout', '$rooms_text_val',
+                    1, '$booking_id_val', '$name', '$phone', '$guests', '$checkin', '$checkout', '$rooms_text_val',
                     '$subtotal', '$resort_discount', '$coupon_code', '$coupon_discount', '$tax_amount',
                     '$total', '$status', '$advance', '$due', '$discount', '$payment_method', '$note', $confirmed_by_val
                 )

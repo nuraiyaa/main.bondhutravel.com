@@ -52,21 +52,20 @@ include 'head.php';
         </div>
 
         <!-- RESORT FORM -->
-        <form class="search-form" id="resortForm" action="resort-details.php" method="GET">
-            <input type="hidden" name="id" value="1">
+        <form class="search-form" id="resortForm" action="resorts.php" method="GET">
             <div class="search-fields">
                 <div class="search-field">
                     <label><i class="fas fa-map-marker-alt"></i> গন্তব্য সিলেক্ট করুন</label>
                     <div class="custom-dropdown" id="resortDropdown">
                         <div class="dropdown-trigger">
-                            <span class="dropdown-val"><i class="fas fa-umbrella-beach text-teal"></i> সেন্টমার্টিন</span>
+                            <span class="dropdown-val"><i class="fa-solid fa-umbrella-beach text-teal"></i> সেন্টমার্টিন দ্বীপ</span>
                             <i class="fas fa-chevron-down dropdown-arrow"></i>
                         </div>
                         <div class="dropdown-menu">
                             <div class="dropdown-item active" data-value="Saint Martin">
-                                <div class="item-icon">🏝️</div>
+                                <div class="item-icon"><i class="fa-solid fa-umbrella-beach text-teal"></i></div>
                                 <div class="item-text">
-                                    <div class="item-title">সেন্টমার্টিন দ্বীপ</div>
+                                    <div class="item-title">সেন্টমার্টিন দ্বীপ (সকল রিসোর্ট)</div>
                                     <div class="item-sub">প্রবাল দ্বীপ ও সমুদ্র সৈকত</div>
                                 </div>
                                 <i class="fas fa-check item-check"></i>
@@ -2252,7 +2251,7 @@ document.addEventListener("DOMContentLoaded", function(){
 
                 const val = item.getAttribute("data-value");
                 const title = item.querySelector(".item-title").textContent;
-                const icon = item.querySelector(".item-icon").textContent;
+                const icon = item.querySelector(".item-icon").innerHTML;
 
                 valSpan.innerHTML = `<span class="opt-emoji">${icon}</span> ${title}`;
                 hiddenInput.value = val;

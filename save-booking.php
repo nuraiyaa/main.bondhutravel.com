@@ -30,6 +30,7 @@ try {
     }
 
     $neededCols = [
+        'resort_id'       => "INT DEFAULT 1",
         'booking_id'      => "VARCHAR(50) NULL",
         'coupon_code'     => "VARCHAR(50) NULL",
         'coupon_discount' => "DECIMAL(10,2) DEFAULT 0.00",
@@ -79,6 +80,9 @@ try {
     // Unique Booking ID code
     $booking_id_code = 'BT-' . date('ymd') . '-' . rand(1000, 9999);
 
+    // Identify Resort ID
+    $resort_id = isset($_POST['resort_id']) ? (int)$_POST['resort_id'] : 0;
+
     // Build room names text
     $room_names_arr = [];
     $safe_room_ids = [];
@@ -91,12 +95,19 @@ try {
 
     if (!empty($safe_room_ids)) {
         $ids_str = implode(',', $safe_room_ids);
-        $rq = $mysqli->query("SELECT id, name, price FROM rooms WHERE id IN ($ids_str)");
+        $rq = $mysqli->query("SELECT id, resort_id, name, price FROM rooms WHERE id IN ($ids_str)");
         if ($rq) {
             while ($r_row = $rq->fetch_assoc()) {
                 $room_names_arr[] = $r_row['name'];
+                if ($resort_id <= 0 && !empty($r_row['resort_id'])) {
+                    $resort_id = (int)$r_row['resort_id'];
+                }
             }
         }
+    }
+
+    if ($resort_id <= 0) {
+        $resort_id = 1;
     }
 
     $rooms_val = $mysqli->real_escape_string(implode(', ', $room_names_arr));
@@ -108,9 +119,9 @@ try {
 
     // 3. Insert into resort_booking
     $sql = "INSERT INTO resort_booking
-    (booking_id, name, phone, guests, checkin, checkout, rooms, subtotal, resort_discount, coupon_code, coupon_discount, tax_amount, total, advance, due, status)
+    (resort_id, booking_id, name, phone, guests, checkin, checkout, rooms, subtotal, resort_discount, coupon_code, coupon_discount, tax_amount, total, advance, due, status)
     VALUES
-    ('$booking_id_code', '$name', '$phone', '$guests', '$checkin', '$checkout', '$rooms_val', '$subtotal', '$resort_discount', '$coupon_code', '$coupon_discount', '$tax_amount', '$total', '$advance', '$due', '$status')";
+    ('$resort_id', '$booking_id_code', '$name', '$phone', '$guests', '$checkin', '$checkout', '$rooms_val', '$subtotal', '$resort_discount', '$coupon_code', '$coupon_discount', '$tax_amount', '$total', '$advance', '$due', '$status')";
 
     if ($mysqli->query($sql)) {
         $booking_pk = $mysqli->insert_id;

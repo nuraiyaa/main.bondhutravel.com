@@ -16,8 +16,25 @@ $db_name = "chjvuary_bondhutravel_db";
 
 try {
     $mysqli = @new mysqli($db_host, $db_user, $db_pass, $db_name);
+    if ($mysqli && !$mysqli->connect_error) {
+        $chk = @$mysqli->query("SELECT 1 FROM admin LIMIT 1");
+        if (!$chk) {
+            $fallback = @new mysqli($db_host, $db_user, $db_pass, "bondhutravel_db");
+            if ($fallback && !$fallback->connect_error) {
+                $mysqli = $fallback;
+                $db_name = "bondhutravel_db";
+            }
+        }
+    }
 } catch (Throwable $t) {
-    die("Database Connection Failed: " . $t->getMessage());
+    try {
+        $mysqli = @new mysqli($db_host, $db_user, $db_pass, "bondhutravel_db");
+        if ($mysqli && !$mysqli->connect_error) {
+            $db_name = "bondhutravel_db";
+        }
+    } catch (Throwable $t2) {
+        die("Database Connection Failed: " . $t->getMessage());
+    }
 }
 
 
@@ -73,4 +90,8 @@ function dd($data){
     echo "</pre>";
     die();
 }
+
+// Initialize Multi-Resort System (Beach Bindu & Dipaloy)
+require_once __DIR__ . '/resort_init.php';
+init_multi_resort_system($conn);
 ?>

@@ -43,7 +43,7 @@ $page   = isset($_GET['page']) ? max(1, (int)$_GET['page']) : 1;
 $limit  = 20;
 $offset = ($page - 1) * $limit;
 
-$whereConditions = [];
+$whereConditions = ["(resort_id = 1 OR resort_id IS NULL OR resort_id = 0)"];
 
 // Status / Date Filter
 if ($filter === 'today') {

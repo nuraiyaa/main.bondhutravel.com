@@ -43,7 +43,7 @@ if ($preset === 'today') {
     $checkin_to   = date('Y-12-31');
 }
 
-$whereConditions = [];
+$whereConditions = ["(rb.resort_id = 1 OR rb.resort_id IS NULL OR rb.resort_id = 0)"];
 
 if ($status !== 'all' && !empty($status)) {
     $statusEsc = $conn->real_escape_string($status);
@@ -209,7 +209,7 @@ $roomRevenueQuery = "
     FROM rooms r
     LEFT JOIN resort_booking_rooms rbr ON r.id = rbr.room_id
     LEFT JOIN resort_booking rb ON rbr.booking_id = rb.id AND rb.status = 'confirmed'
-    WHERE r.status = 1
+    WHERE r.status = 1 AND (r.resort_id = 1 OR r.resort_id IS NULL OR r.resort_id = 0)
     GROUP BY r.id
     ORDER BY room_rev DESC
     LIMIT 6
