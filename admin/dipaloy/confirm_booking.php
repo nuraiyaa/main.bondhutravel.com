@@ -40,7 +40,8 @@ due='$due',
 discount='$discount',
 payment_method='$payment_method',
 note='$note',
-confirmed_by='$admin_email'
+confirmed_by='$admin_email',
+resort_id=2
 WHERE id='$id'
 ");
 
@@ -50,10 +51,10 @@ $total = $row['total'] ?? 0;
 $checkin = !empty($row['checkin']) ? date('d M, Y', strtotime($row['checkin'])) : '';
 $checkout = !empty($row['checkout']) ? date('d M, Y', strtotime($row['checkout'])) : '';
 
-$resort_id = !empty($row['resort_id']) ? (int)$row['resort_id'] : 2;
+$resort_id = defined('RESORT_ID') ? RESORT_ID : 2;
 $row['resort_id'] = $resort_id;
 
-$resort_name = get_resort_name_for_booking($conn, $row);
+$resort_name = defined('RESORT_NAME') ? RESORT_NAME : 'Dipaloy Resort Saintmartin';
 
 $booking_code = !empty($row['booking_id']) ? $row['booking_id'] : $id;
 $replacements = [

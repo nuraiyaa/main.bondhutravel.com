@@ -42,16 +42,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         SET advance = '$new_advance', 
             due = '$new_due', 
             payment_method = '$payment_method',
-            note = '$combined_note_esc'
+            note = '$combined_note_esc',
+            resort_id = 1
         WHERE id = $id
     ");
 
     // Prepare updated row data for SMS
     $row['advance'] = $new_advance;
     $row['due'] = $new_due;
-    if (empty($row['resort_id'])) {
-        $row['resort_id'] = 1;
-    }
+    $row['resort_id'] = defined('RESORT_ID') ? RESORT_ID : 1;
 
     // Send corresponding SMS template
     if ($new_due <= 0) {

@@ -17,7 +17,7 @@ $admin_email = $_SESSION['admin_email'] ?? 'Admin';
 if (isset($_GET['approve'])) {
     $id = (int)$_GET['approve'];
     $conn->query("UPDATE resort_booking 
-                  SET status='confirmed', confirmed_by='$admin_email' 
+                  SET status='confirmed', confirmed_by='$admin_email', resort_id=1 
                   WHERE id='$id'");
     header("Location: bookings.php?msg=approved");
     exit();
@@ -26,7 +26,7 @@ if (isset($_GET['approve'])) {
 if (isset($_GET['reject'])) {
     $id = (int)$_GET['reject'];
     $conn->query("UPDATE resort_booking 
-                  SET status='cancelled' 
+                  SET status='cancelled', resort_id=1 
                   WHERE id='$id'");
     header("Location: bookings.php?msg=cancelled");
     exit();

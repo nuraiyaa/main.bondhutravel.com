@@ -31,15 +31,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     SET
     status='refunded',
     refund_amount='$refund_amount',
-    refund_note='$refund_note'
+    refund_note='$refund_note',
+    resort_id=1
     WHERE id='$id'
     ");
 
     /* SEND REFUND SMS */
     $row['refund_amount'] = $refund_amount;
-    if (empty($row['resort_id'])) {
-        $row['resort_id'] = 1;
-    }
+    $row['resort_id'] = defined('RESORT_ID') ? RESORT_ID : 1;
     send_booking_lifecycle_sms($conn, 'sms_template_refund', $row, [
         'refund_amount' => $refund_amount
     ]);

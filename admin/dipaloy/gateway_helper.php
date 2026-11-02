@@ -46,8 +46,13 @@ function init_system_settings_table($conn) {
     // Self-healing: automatically convert any legacy hardcoded 'Beach Bindu Eco Resort' in templates to '{resort_name}'
     @$conn->query("
         UPDATE system_settings 
-        SET setting_value = REPLACE(setting_value, 'Your booking from Beach Bindu Eco Resort #{booking_id}', 'Your booking from {resort_name} #{booking_id}')
-        WHERE setting_value LIKE '%Your booking from Beach Bindu Eco Resort #{booking_id}%'
+        SET setting_value = REPLACE(setting_value, 'Beach Bindu Eco Resort', '{resort_name}')
+        WHERE setting_key NOT LIKE '%_1'
+    ");
+    @$conn->query("
+        UPDATE system_settings 
+        SET setting_value = REPLACE(setting_value, 'Beach Bindu Resort', '{resort_name}')
+        WHERE setting_key NOT LIKE '%_1'
     ");
     @$conn->query("
         UPDATE system_settings 
@@ -56,8 +61,8 @@ function init_system_settings_table($conn) {
     ");
     @$conn->query("
         UPDATE system_settings 
-        SET setting_value = REPLACE(setting_value, 'Reservation Confirmation #{booking_id}', '{resort_name} Reservation Confirmation #{booking_id}')
-        WHERE setting_key LIKE 'smtp_subject_confirmed%' AND setting_value NOT LIKE '%{resort_name}%'
+        SET setting_value = REPLACE(setting_value, '{resort_name} Reservation Confirmation', 'Your {resort_name} Reservation Confirmation')
+        WHERE setting_key LIKE 'smtp_subject_confirmed%'
     ");
 
     $check = @$conn->query("SELECT setting_key, setting_value FROM system_settings");
@@ -493,7 +498,14 @@ function send_resort_email($conn, $to_email, $subject, $html_body, &$debug_log =
 
     if ($resort_id != 1) {
         $subject = str_replace('Beach Bindu Eco Resort', $resort_name, $subject);
+        $subject = str_replace('Beach Bindu Resort', $resort_name, $subject);
         $html_body = str_replace('Beach Bindu Eco Resort', $resort_name, $html_body);
+        $html_body = str_replace('Beach Bindu Resort', $resort_name, $html_body);
+    } else {
+        $subject = str_replace('Dipaloy Resort Saintmartin', $resort_name, $subject);
+        $subject = str_replace('Dipaloy Resort', $resort_name, $subject);
+        $html_body = str_replace('Dipaloy Resort Saintmartin', $resort_name, $html_body);
+        $html_body = str_replace('Dipaloy Resort', $resort_name, $html_body);
     }
 
     $logs = [];
@@ -514,6 +526,8 @@ function get_resort_name_for_booking($conn, $booking_row) {
         if ($res && ($r = $res->fetch_assoc()) && !empty($r['name'])) {
             return $r['name'];
         }
+        if ($r_id === 2) return 'Dipaloy Resort Saintmartin';
+        if ($r_id === 1) return 'Beach Bindu Eco Resort';
     }
 
     if (!empty($booking_row['id'])) {
@@ -539,6 +553,8 @@ function get_resort_name_for_booking($conn, $booking_row) {
                 if ($res && ($r = $res->fetch_assoc()) && !empty($r['name'])) {
                     return $r['name'];
                 }
+                if ($r_id === 2) return 'Dipaloy Resort Saintmartin';
+                if ($r_id === 1) return 'Beach Bindu Eco Resort';
             }
             if (!empty($b['rooms']) && stripos($b['rooms'], 'Dipaloy') !== false) {
                 return 'Dipaloy Resort Saintmartin';
@@ -549,6 +565,9 @@ function get_resort_name_for_booking($conn, $booking_row) {
     // Contextual constant fallback
     if (defined('RESORT_NAME')) {
         return RESORT_NAME;
+    }
+    if (defined('RESORT_ID')) {
+        return RESORT_ID === 2 ? 'Dipaloy Resort Saintmartin' : 'Beach Bindu Eco Resort';
     }
 
     return 'Beach Bindu Eco Resort';
@@ -565,8 +584,17 @@ function send_booking_lifecycle_sms($conn, $template_key, $booking_row, $extra =
     }
 
     // Resolve resort_id & resort_name for this booking
-    $resort_id = !empty($booking_row['resort_id']) ? (int)$booking_row['resort_id'] : (defined('RESORT_ID') ? RESORT_ID : 1);
-    $resort_name = get_resort_name_for_booking($conn, $booking_row);
+    if (defined('RESORT_ID') && RESORT_ID > 0) {
+        $resort_id = RESORT_ID;
+    } else {
+        $resort_id = !empty($booking_row['resort_id']) ? (int)$booking_row['resort_id'] : 1;
+    }
+
+    if (defined('RESORT_NAME') && !empty(RESORT_NAME)) {
+        $resort_name = RESORT_NAME;
+    } else {
+        $resort_name = get_resort_name_for_booking($conn, $booking_row);
+    }
 
     // Look for resort-specific template first, then global
     $template = get_system_setting($conn, $template_key, '', $resort_id);
@@ -580,9 +608,13 @@ function send_booking_lifecycle_sms($conn, $template_key, $booking_row, $extra =
         $template = $fallbacks[$template_key] ?? '';
     }
 
-    // Scrub any legacy hardcoded Beach Bindu text for Dipaloy / other resorts
+    // Scrub any legacy hardcoded resort text
     if ($resort_id != 1) {
         $template = str_replace('Beach Bindu Eco Resort', '{resort_name}', $template);
+        $template = str_replace('Beach Bindu Resort', '{resort_name}', $template);
+    } else {
+        $template = str_replace('Dipaloy Resort Saintmartin', '{resort_name}', $template);
+        $template = str_replace('Dipaloy Resort', '{resort_name}', $template);
     }
 
     if (empty($template)) {
