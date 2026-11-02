@@ -61,7 +61,7 @@ $adminNameCapitalized = ucfirst($adminName);
         </div>
 
         <div class="welcome-text">
-            <h3>Hello, <span><?php echo htmlspecialchars($adminNameCapitalized); ?> 👋</span></h3>
+            <h3>Hello, <span><?php echo htmlspecialchars($adminNameCapitalized); ?></span></h3>
             <p>Welcome back!</p>
         </div>
     </div>

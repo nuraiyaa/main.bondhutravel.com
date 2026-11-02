@@ -5,6 +5,7 @@ include '../config/config.php';
 /* ENSURE COLUMNS EXIST */
 $mysqli->query("ALTER TABLE `trips` ADD COLUMN IF NOT EXISTS `bus_seat_plan` VARCHAR(50) DEFAULT 'standard_2x2'");
 $mysqli->query("ALTER TABLE `trips` ADD COLUMN IF NOT EXISTS `couple_price` DECIMAL(10,2) DEFAULT 0");
+$mysqli->query("ALTER TABLE `trips` ADD COLUMN IF NOT EXISTS `description` TEXT DEFAULT NULL");
 
 $id = intval($_GET['id'] ?? 0);
 
@@ -20,23 +21,23 @@ if(!$trip){
 /* UPDATE */
 if(isset($_POST['submit'])){
 
-    $title = $_POST['title'];
-    $trip_date = $_POST['trip_date'];
-    $duration = $_POST['duration'];
-    $total_seats = $_POST['total_seats'];
-    $bus_seat_plan = $_POST['bus_seat_plan'] ?? 'standard_2x2';
-    $location = $_POST['location'];
+    $title = $mysqli->real_escape_string($_POST['title'] ?? '');
+    $trip_date = $mysqli->real_escape_string($_POST['trip_date'] ?? '');
+    $duration = $mysqli->real_escape_string($_POST['duration'] ?? '');
+    $total_seats = intval($_POST['total_seats'] ?? 41);
+    $bus_seat_plan = $mysqli->real_escape_string($_POST['bus_seat_plan'] ?? 'economy');
+    $location = $mysqli->real_escape_string($_POST['location'] ?? '');
     $price = floatval($_POST['price'] ?? 0);
     $couple_price = floatval($_POST['couple_price'] ?? 0);
-    $group_size = $_POST['group_size'] ?? '';
-    $transport = $_POST['transport'] ?? '';
-    $arrival = $_POST['arrival_from'] ?? '';
-    $accommodation = $_POST['accommodation'] ?? '';
-    $itinerary = $_POST['itinerary'] ?? ($trip['itinerary'] ?? '');
-    $include = $_POST['cost_include'] ?? ($trip['cost_include'] ?? '');
-    $exclude = $_POST['cost_exclude'] ?? ($trip['cost_exclude'] ?? '');
-    $payment = $_POST['payment_method'] ?? ($trip['payment_method'] ?? '');
-    $description = $_POST['description'] ?? ($trip['description'] ?? '');
+    $group_size = $mysqli->real_escape_string($_POST['group_size'] ?? '');
+    $transport = $mysqli->real_escape_string($_POST['transport'] ?? '');
+    $arrival = $mysqli->real_escape_string($_POST['arrival_from'] ?? '');
+    $accommodation = $mysqli->real_escape_string($_POST['accommodation'] ?? '');
+    $itinerary = $mysqli->real_escape_string($_POST['itinerary'] ?? ($trip['itinerary'] ?? ''));
+    $include = $mysqli->real_escape_string($_POST['cost_include'] ?? ($trip['cost_include'] ?? ''));
+    $exclude = $mysqli->real_escape_string($_POST['cost_exclude'] ?? ($trip['cost_exclude'] ?? ''));
+    $payment = $mysqli->real_escape_string($_POST['payment_method'] ?? ($trip['payment_method'] ?? ''));
+    $description = $mysqli->real_escape_string($_POST['description'] ?? ($trip['description'] ?? ''));
 
     /* IMAGE UPDATE */
     if(!empty($_FILES['image']['name'])){
@@ -514,7 +515,16 @@ textarea{
                     <input
                     type="text"
                     name="accommodation"
-                    value="<?= $trip['accommodation'] ?>">
+                    value="<?= htmlspecialchars($trip['accommodation'] ?? '') ?>">
+                </div>
+
+                <!-- DESCRIPTION -->
+                <div class="input-group full">
+                    <label>Trip Description</label>
+                    <textarea
+                    name="description"
+                    rows="5"
+                    placeholder="Write detailed trip overview, highlights, package details..."><?= htmlspecialchars($trip['description'] ?? '') ?></textarea>
                 </div>
 
                 <!-- IMAGE -->
