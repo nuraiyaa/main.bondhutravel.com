@@ -187,7 +187,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['create_booking']) ||
                             'checkout'   => $checkout,
                             'total'      => $total,
                             'advance'    => $advance,
-                            'due'        => $due
+                            'due'        => $due,
+                            'resort_id'  => 2
                         ];
                         send_booking_lifecycle_sms($conn, 'sms_template_confirmed', $booking_data);
                     } catch (Throwable $smsEx) {

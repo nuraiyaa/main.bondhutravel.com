@@ -49,25 +49,22 @@ $name = $row['name'] ?? 'Guest';
 $total = $row['total'] ?? 0;
 $checkin = !empty($row['checkin']) ? date('d M, Y', strtotime($row['checkin'])) : '';
 $checkout = !empty($row['checkout']) ? date('d M, Y', strtotime($row['checkout'])) : '';
-$resort_name = 'Bondhu Travel Resort';
 
-// Find resort name if linked
-if (!empty($row['resort_id'])) {
-    $resort_q = $conn->query("SELECT name FROM resorts WHERE id = " . (int)$row['resort_id'] . " LIMIT 1");
-    if ($resort_q && ($r_row = $resort_q->fetch_assoc())) {
-        $resort_name = $r_row['name'];
-    }
-}
+$resort_id = !empty($row['resort_id']) ? (int)$row['resort_id'] : 1;
+$row['resort_id'] = $resort_id;
 
+$resort_name = get_resort_name_for_booking($conn, $row);
+
+$booking_code = !empty($row['booking_id']) ? $row['booking_id'] : $id;
 $replacements = [
     '{customer_name}' => $name,
-    '{booking_id}'    => $id,
+    '{booking_id}'    => $booking_code,
     '{resort_name}'   => $resort_name,
     '{checkin}'       => $checkin,
     '{checkout}'      => $checkout,
-    '{total}'         => $total,
-    '{advance}'       => $advance,
-    '{due}'           => $due
+    '{total}'         => is_numeric($total) ? number_format((float)$total) : $total,
+    '{advance}'       => is_numeric($advance) ? number_format((float)$advance) : $advance,
+    '{due}'           => is_numeric($due) ? number_format((float)$due) : $due
 ];
 
 /* 1. SEND DYNAMIC SMS VIA GATEWAY HELPER */
@@ -82,12 +79,12 @@ send_booking_lifecycle_sms($conn, 'sms_template_confirmed', $row, [
 
 /* 2. SEND CONFIRMATION EMAIL VIA SMTP (IF AVAILABLE & EMAIL GIVEN) */
 if (!empty($row['email'])) {
-    $smtp_enabled = get_system_setting($conn, 'smtp_enabled', '0');
+    $smtp_enabled = get_system_setting($conn, 'smtp_enabled', '0', $resort_id);
     if ($smtp_enabled === '1') {
-        $subject_tpl = get_system_setting($conn, 'smtp_subject_confirmed', 'Your Resort Reservation Confirmation #{booking_id} - Bondhu Travel');
+        $subject_tpl = get_system_setting($conn, 'smtp_subject_confirmed', 'Your {resort_name} Reservation Confirmation #{booking_id} - Bondhu Travel', $resort_id);
         $subject = strtr($subject_tpl, $replacements);
 
-        $email_tpl = get_system_setting($conn, 'smtp_template_confirmed');
+        $email_tpl = get_system_setting($conn, 'smtp_template_confirmed', '', $resort_id);
         if (!empty($email_tpl)) {
             $html_replacements = [];
             foreach ($replacements as $key => $val) {
@@ -95,7 +92,7 @@ if (!empty($row['email'])) {
             }
             $email_body = strtr($email_tpl, $html_replacements);
             $debug_log = [];
-            send_resort_email($conn, $row['email'], $subject, $email_body, $debug_log);
+            send_resort_email($conn, $row['email'], $subject, $email_body, $debug_log, $resort_id);
         }
     }
 }

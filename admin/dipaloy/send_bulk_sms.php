@@ -25,6 +25,9 @@ if(empty($message)){
     die("Message empty");
 }
 
+$resort_name = defined('RESORT_NAME') ? RESORT_NAME : 'Dipaloy Resort Saintmartin';
+$message = str_replace('{resort_name}', $resort_name, $message);
+
 /* API SETTINGS FROM SYSTEM CONFIGURATION */
 $api_key = get_system_setting($conn, 'sms_api_key', '4z7S4EpRSCfhzRCZaVht');
 $senderid = get_system_setting($conn, 'sms_sender_id', 'Bondhu');

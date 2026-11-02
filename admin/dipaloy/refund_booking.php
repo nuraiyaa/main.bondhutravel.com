@@ -37,6 +37,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     /* SEND REFUND SMS */
     $row['refund_amount'] = $refund_amount;
+    if (empty($row['resort_id'])) {
+        $row['resort_id'] = 2;
+    }
     send_booking_lifecycle_sms($conn, 'sms_template_refund', $row, [
         'refund_amount' => $refund_amount
     ]);

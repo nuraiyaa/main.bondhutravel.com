@@ -220,5 +220,24 @@ function init_multi_resort_system($conn) {
         }
     } catch (Throwable $e) {}
 
+    // 7. Auto-fix any hardcoded 'Beach Bindu Eco Resort' in system_settings templates
+    try {
+        @$conn->query("
+            UPDATE system_settings 
+            SET setting_value = REPLACE(setting_value, 'Your booking from Beach Bindu Eco Resort #{booking_id}', 'Your booking from {resort_name} #{booking_id}')
+            WHERE setting_value LIKE '%Your booking from Beach Bindu Eco Resort #{booking_id}%'
+        ");
+        @$conn->query("
+            UPDATE system_settings 
+            SET setting_value = REPLACE(setting_value, 'Your resort booking #{booking_id} is confirmed', 'Your booking from {resort_name} #{booking_id} is confirmed')
+            WHERE setting_value LIKE '%Your resort booking #{booking_id} is confirmed%'
+        ");
+        @$conn->query("
+            UPDATE system_settings 
+            SET setting_value = REPLACE(setting_value, 'Reservation Confirmation #{booking_id}', '{resort_name} Reservation Confirmation #{booking_id}')
+            WHERE setting_key LIKE 'smtp_subject_confirmed%' AND setting_value NOT LIKE '%{resort_name}%'
+        ");
+    } catch (Throwable $e) {}
+
     $done = true;
 }

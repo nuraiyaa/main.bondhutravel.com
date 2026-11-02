@@ -49,6 +49,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // Prepare updated row data for SMS
     $row['advance'] = $new_advance;
     $row['due'] = $new_due;
+    if (empty($row['resort_id'])) {
+        $row['resort_id'] = 2;
+    }
 
     // Send corresponding SMS template
     if ($new_due <= 0) {
