@@ -38,15 +38,11 @@ $failed = 0;
 
 foreach($phones as $phone){
 
-    /* CLEAN */
-    $phone = preg_replace(
-        '/[^0-9]/',
-        '',
-        $phone
-    );
-
-    if(substr($phone,0,2) != '88'){
-        $phone = '88'.$phone;
+    /* CLEAN & NORMALIZE BD NUMBER (8801XXXXXXXXX) */
+    $phone = format_bd_phone_number($phone);
+    if(empty($phone)){
+        $failed++;
+        continue;
     }
 
     /* DATA */

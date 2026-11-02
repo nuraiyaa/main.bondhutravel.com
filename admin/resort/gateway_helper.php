@@ -208,6 +208,28 @@ function check_bulksmsbd_balance($api_key) {
 }
 
 /**
+ * Formats any Bangladeshi phone number to the valid BulkSMSBD format (8801XXXXXXXXX)
+ */
+function format_bd_phone_number($phone_input) {
+    $raw_numbers = preg_split('/[\s,]+/', trim($phone_input));
+    $valid = [];
+    foreach ($raw_numbers as $raw) {
+        $d = preg_replace('/[^0-9]/', '', $raw);
+        if (empty($d)) continue;
+        if (strlen($d) === 11 && substr($d, 0, 2) === '01') {
+            $valid[] = '88' . $d;
+        } elseif (strlen($d) === 10 && substr($d, 0, 1) === '1') {
+            $valid[] = '880' . $d;
+        } elseif (strlen($d) === 13 && substr($d, 0, 4) === '8801') {
+            $valid[] = $d;
+        } elseif (strlen($d) >= 11) {
+            $valid[] = (substr($d, 0, 2) === '88') ? $d : ('88' . $d);
+        }
+    }
+    return !empty($valid) ? implode(',', array_unique($valid)) : preg_replace('/[^0-9]/', '', $phone_input);
+}
+
+/**
  * Low-level SMS transmission via BulkSMSBD
  */
 function send_resort_sms($conn, $phone, $message, $resort_id = null) {
@@ -226,10 +248,10 @@ function send_resort_sms($conn, $phone, $message, $resort_id = null) {
         return ['success' => false, 'message' => 'SMS API Key is missing.'];
     }
 
-    // Format phone to 880XXXXXXXXXX
-    $clean_phone = preg_replace('/[^0-9]/', '', $phone);
-    if (substr($clean_phone, 0, 2) !== '88') {
-        $clean_phone = '88' . ltrim($clean_phone, '0');
+    // Format phone to 8801XXXXXXXXX required by BulkSMSBD
+    $clean_phone = format_bd_phone_number($phone);
+    if (empty($clean_phone)) {
+        return ['success' => false, 'message' => 'Invalid recipient phone number.'];
     }
 
     $post_data = [
